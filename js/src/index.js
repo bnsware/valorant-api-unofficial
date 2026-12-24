@@ -2,7 +2,7 @@
 // Zero dependencies. Works in Node.js 18+, Deno, Bun and modern browsers.
 
 const DEFAULT_BASE_URL = 'https://api.ugilabs.com';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const RETRYABLE_CODES = new Set(['rate_limited', 'upstream_rate_limited', 'upstream_budget_exceeded', 'service_unavailable', 'maintenance']);
 
 export const REGIONS = Object.freeze(['eu', 'na', 'ap', 'kr', 'br', 'latam']);
@@ -107,17 +107,19 @@ export class UgiApi {
   }
 
   /**
-   * Low-level GET. Returns { data, meta }. Throws UgiApiError on errors.
+   * Low-level request (GET by default). Returns { data, meta }. Throws UgiApiError on errors.
    * @param {string} path  e.g. "/v1/rank/eu/Name/Tag"
    * @param {object} [query]
-   * @param {{ etag?: string, signal?: AbortSignal }} [opts]
+   * @param {{ etag?: string, signal?: AbortSignal, method?: string, body?: object, raw?: boolean }} [opts]
+   *   `body` is sent as JSON; `raw` returns the response as a Uint8Array (images).
    */
-  async request(path, query = {}, { etag, signal } = {}) {
+  async request(path, query = {}, { etag, signal, method = 'GET', body: payload, raw = false } = {}) {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== '' && v !== false) url.searchParams.set(k, String(v));
     }
-    const headers = { Accept: 'application/json' };
+    const headers = { Accept: raw ? '*/*' : 'application/json' };
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
     if (etag) headers['If-None-Match'] = etag;
     if (typeof window === 'undefined') headers['User-Agent'] = this.userAgent;
@@ -129,13 +131,14 @@ export class UgiApi {
       signal?.addEventListener('abort', onAbort, { once: true });
       let res;
       try {
-        res = await this._fetch(url, { headers, signal: ctrl.signal });
+        res = await this._fetch(url, { method, headers, body: payload === undefined ? undefined : JSON.stringify(payload), signal: ctrl.signal });
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
       }
       const meta = readMeta(res);
       if (res.status === 304) return { data: null, meta };
+      if (raw && res.ok) return { data: new Uint8Array(await res.arrayBuffer()), meta };
 
       const text = await res.text();
       let body = null;
@@ -175,7 +178,7 @@ export class UgiApi {
     return this.request(`${path}/${enc(need(region, 'region'))}/${tail}`, { force: force ? 'true' : undefined }, { etag, signal });
   }
 
-  /** Recent competitive RR changes (size 1-10). */
+  /** Recent competitive RR changes (size 1-20). */
   getRankHistory({ region, name, tag, puuid, size, force, etag, signal } = {}) {
     const { by, path } = player({ name, tag, puuid }, 'rank-history');
     const tail = by === 'puuid' ? enc(puuid) : `${enc(name)}/${enc(tag)}`;
@@ -212,6 +215,20 @@ export class UgiApi {
     return this.request(`${path}/${enc(need(region, 'region'))}/${tail}`, { mode, map, agent, season, size, page }, { etag, signal });
   }
 
+  /** RR changes kept by ugiAPI, newest first, with a summary. No Riot query cost. */
+  getStoredRankHistory({ region, name, tag, puuid, season, size, page, etag, signal } = {}) {
+    const { by, path } = player({ name, tag, puuid }, 'stored-rank-history');
+    const tail = by === 'puuid' ? enc(puuid) : `${enc(name)}/${enc(tag)}`;
+    return this.request(`${path}/${enc(need(region, 'region'))}/${tail}`, { season, size, page }, { etag, signal });
+  }
+
+  /** Totals per agent and per map from stored matches (not lifetime totals). No Riot query cost. */
+  getStats({ region, name, tag, puuid, mode, map, agent, season, etag, signal } = {}) {
+    const { by, path } = player({ name, tag, puuid }, 'stats');
+    const tail = by === 'puuid' ? enc(puuid) : `${enc(name)}/${enc(tag)}`;
+    return this.request(`${path}/${enc(need(region, 'region'))}/${tail}`, { mode, map, agent, season }, { etag, signal });
+  }
+
   /** Full match details. `region` is an optional hint (faster when given). */
   getMatch({ matchId, region, etag, signal } = {}) {
     return this.request(`/v1/match/${enc(need(matchId, 'matchId'))}`, { region }, { etag, signal });
@@ -226,9 +243,42 @@ export class UgiApi {
     return this.request('/v1/content', { locale }, { etag, signal });
   }
 
+  /** Current game version. */
+  getVersion({ etag, signal } = {}) {
+    return this.request('/v1/version', {}, { etag, signal });
+  }
+
+  /** Crosshair code as an image. `data` is a Uint8Array (PNG or SVG file). */
+  getCrosshair({ code, size, format, etag, signal } = {}) {
+    return this.request('/v1/crosshair', { code: need(code, 'code'), size, format }, { etag, signal, raw: true });
+  }
+
   /** Service status. No API key needed. */
   getStatus({ region, etag, signal } = {}) {
     return this.request(`/v1/status/${enc(need(region, 'region'))}`, {}, { etag, signal });
+  }
+
+  // ---------------------------------------------------------------- Webhook players (Advanced and Premium)
+  /** Your webhook status and player limit. */
+  getWebhook({ signal } = {}) {
+    return this.request('/v1/webhook', {}, { signal });
+  }
+
+  getWebhookPlayers({ signal } = {}) {
+    return this.request('/v1/webhook/players', {}, { signal });
+  }
+
+  /** Track a player: { region, puuid } or { region, name, tag }, optional label. */
+  addWebhookPlayer({ region, name, tag, puuid, label, signal } = {}) {
+    player({ name, tag, puuid }, 'webhook/players');
+    const body = puuid ? { region: need(region, 'region'), puuid } : { region: need(region, 'region'), name, tag };
+    if (label) body.label = label;
+    return this.request('/v1/webhook/players', {}, { signal, method: 'POST', body });
+  }
+
+  /** Stop tracking. `id` comes from getWebhookPlayers(). */
+  removeWebhookPlayer({ id, signal } = {}) {
+    return this.request(`/v1/webhook/players/${enc(need(id, 'id'))}`, {}, { signal, method: 'DELETE' });
   }
 }
 

@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://api.ugilabs.com/docs/"><img alt="Docs" src="https://img.shields.io/badge/docs-api.ugilabs.com-10b981?style=for-the-badge"></a>
-  <img alt="API version" src="https://img.shields.io/badge/API-v1.2.0-3f3f46?style=for-the-badge">
+  <img alt="API version" src="https://img.shields.io/badge/API-v1.3.0-3f3f46?style=for-the-badge">
   <a href="https://api.ugilabs.com/status"><img alt="Status" src="https://img.shields.io/badge/status-live-10b981?style=for-the-badge"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-3f3f46?style=for-the-badge"></a>
 </p>
@@ -97,7 +97,7 @@ Send the key as `Authorization: Bearer YOUR_API_KEY` (recommended) or `X-API-Key
 
 ## Endpoints
 
-Base URL: `https://api.ugilabs.com` · every endpoint is `GET` · regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`
+Base URL: `https://api.ugilabs.com` · every endpoint is `GET` except adding and removing webhook players · regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`
 
 Every route that takes a Riot ID also has a PUUID version under `/v1/by-puuid/…`.
 
@@ -105,12 +105,17 @@ Every route that takes a Riot ID also has a PUUID version under `/v1/by-puuid/�
 | --- | --- |
 | `/v1/account/{name}/{tag}` | PUUID, Riot ID, account level, player card and title |
 | `/v1/rank/{region}/{name}/{tag}` | Current tier and RR, wins and games this act, **all-time peak** and a per-act summary |
-| `/v1/rank-history/{region}/{name}/{tag}` | Last 1–10 competitive games: RR earned, tier and RR before/after, performance bonus, **RR refunds**, **derank protection** |
+| `/v1/rank-history/{region}/{name}/{tag}` | Last 1–20 competitive games: RR earned, tier and RR before/after, performance bonus, **RR refunds**, **derank protection** |
 | `/v1/matches/{region}/{name}/{tag}` | Recent matches with K/D/A, **headshot %, ADR, first kills/deaths, economy**. Filter with `?mode=`, page with `?start=` |
 | `/v1/stored-matches/{region}/{name}/{tag}` | Long-term match list from our match store with filters (mode, map, agent, act), pagination and a **summary** (win %, K/D, HS %, ADR, ACS). **No Riot query cost** |
+| `/v1/stored-rank-history/{region}/{name}/{tag}` | RR changes we have kept, newest first, with a summary (net RR, gains, losses, peak). Collected since v1.3.0. **No Riot query cost** |
+| `/v1/stats/{region}/{name}/{tag}` | Totals **per agent and per map** from stored matches: win %, K/D, HS %, ADR, ACS |
 | `/v1/match/{matchId}` | Full match: every player with stats and combat numbers, teams, rounds with first kills |
 | `/v1/leaderboard/{region}` | Ranked leaderboard (act, page, search by name) |
 | `/v1/content` | Agents, maps, acts, game modes, player cards and titles (`en-US`, `tr-TR`) |
+| `/v1/version` | Current game version |
+| `/v1/crosshair?code=…` | A crosshair code as a PNG or SVG image |
+| `/v1/webhook`, `/v1/webhook/players` | Webhook status; list, add (`POST`) and remove (`DELETE`) tracked players |
 | `/v1/status/{region}` | Riot service status (**no key needed**) |
 
 `mode` values: `competitive`, `unrated`, `swiftplay`, `spikerush`, `deathmatch`, `teamdeathmatch`, `premier`, `escalation`, `replication`, `snowball`, `newmap`, `custom`.
@@ -171,16 +176,18 @@ Branch on `code`, never on the message.
 
 | HTTP | Codes |
 | :-: | --- |
-| 400 | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `force_not_allowed` |
+| 400 | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `invalid_body`, `invalid_crosshair`, `act_unknown`, `force_not_allowed` |
 | 401 | `api_key_missing`, `api_key_invalid` |
-| 403 | `ip_not_allowed`, `origin_not_allowed` |
+| 403 | `ip_not_allowed`, `origin_not_allowed`, `forbidden`, `tier_locked` |
 | 404 | `player_not_found`, `not_found`, `endpoint_not_found` |
+| 405 | `method_not_allowed` |
+| 409 | `limit_reached`, `already_tracked` |
 | 429 | `rate_limited`, `daily_quota_exceeded`, `user_daily_quota_exceeded`, `upstream_budget_exceeded` — wait for `Retry-After` |
 | 503 | `service_unavailable`, `maintenance` — wait for `Retry-After` |
 
 ## Webhooks
 
-Instead of polling, let us call you. Add tracked players in the panel (**https://api.ugilabs.com/panel/webhooks**) and you get a signed `POST` on:
+Instead of polling, let us call you. Add tracked players in the panel (**https://api.ugilabs.com/panel/webhooks**) or through `/v1/webhook/players` and you get a signed `POST` on:
 
 - `match.new` — the player finished a match (with K/D/A, agent, map and result)
 - `rank.changed` — tier or RR changed
@@ -201,6 +208,9 @@ By using ugiAPI you agree to the [Terms of Service](https://api.ugilabs.com/lega
 - Do not share your API key with third parties.
 - Do not try to get around the rate and quota limits of your key.
 - Do not use the service for anything unlawful.
+- Do not offer others tools that show other players' stores, wallets or inventories.
+- Do not reveal hidden player names, and do not check accounts for sale, purchase or valuation.
+- Do not collect player data or profile players at scale without their knowledge or consent.
 - Do not try to reverse-engineer or abuse the system.
 - Do not use the data to harass, stalk or harm other players.
 

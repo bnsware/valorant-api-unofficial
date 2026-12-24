@@ -44,14 +44,22 @@ Every method takes one object and returns `Promise<{ data, meta }>`. Player meth
 | --- | --- | --- |
 | `getAccount({ name, tag } \| { puuid })` | `/v1/account` | `region`, `enrich` |
 | `getRank({ region, … })` | `/v1/rank` | `force` (Premium) |
-| `getRankHistory({ region, … })` | `/v1/rank-history` | `size` (1–10), `force` |
+| `getRankHistory({ region, … })` | `/v1/rank-history` | `size` (1–20), `force` |
 | `getMatches({ region, … })` | `/v1/matches` | `size`, `mode`, `start`, `force` |
 | `matchPages({ region, …, maxPages })` | `/v1/matches` | async iterator that follows `pagination.next_start` |
 | `getStoredMatches({ region, … })` | `/v1/stored-matches` | `mode`, `map`, `agent`, `season`, `size`, `page` |
+| `getStoredRankHistory({ region, … })` | `/v1/stored-rank-history` | `season`, `size`, `page` |
+| `getStats({ region, … })` | `/v1/stats` | `mode`, `map`, `agent`, `season` |
 | `getMatch({ matchId })` | `/v1/match` | `region` |
 | `getLeaderboard({ region })` | `/v1/leaderboard` | `actId`, `size`, `start`, `search` |
 | `getContent()` | `/v1/content` | `locale` |
 | `getStatus({ region })` | `/v1/status` | no key needed |
+| `getVersion()` | `/v1/version` | |
+| `getCrosshair({ code })` | `/v1/crosshair` | `size` (32–1024), `format` (`png`, `svg`); `data` is a `Uint8Array` |
+| `getWebhook()` | `/v1/webhook` | status and player limit |
+| `getWebhookPlayers()` | `/v1/webhook/players` | |
+| `addWebhookPlayer({ region, … })` | `POST /v1/webhook/players` | `label` |
+| `removeWebhookPlayer({ id })` | `DELETE /v1/webhook/players/{id}` | |
 | `request(path, query, opts)` | any | low-level escape hatch |
 
 ## `meta`

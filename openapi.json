@@ -2,8 +2,8 @@
     "openapi": "3.1.0",
     "info": {
         "title": "ugiAPI",
-        "version": "1.2.0",
-        "description": "REST API for Valorant player data. All endpoints are GET and return `{\"status\":200,\"data\":{...}}`; errors return `{\"status\",\"error\",\"code\",\"request_id\",\"details?\"}` - branch on `code`.\n\nRate limits: per-minute and daily request quota plus a Riot query budget (only uncached lookups count). See https://api.ugilabs.com/docs/ and https://api.ugilabs.com/llms.txt."
+        "version": "1.3.0",
+        "description": "REST API for Valorant player data. Endpoints are GET except adding (POST) and removing (DELETE) tracked webhook players. They return `{\"status\":200,\"data\":{...}}`; errors return `{\"status\",\"error\",\"code\",\"request_id\",\"details?\"}` - branch on `code`.\n\nRate limits: per-minute and daily request quota plus a Riot query budget (only uncached lookups count). See https://api.ugilabs.com/docs/ and https://api.ugilabs.com/llms.txt."
     },
     "servers": [
         {
@@ -36,6 +36,9 @@
         },
         {
             "name": "Content"
+        },
+        {
+            "name": "Webhooks"
         },
         {
             "name": "Status"
@@ -427,7 +430,7 @@
                         "schema": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 10,
+                            "maximum": 20,
                             "default": 5
                         }
                     },
@@ -521,7 +524,7 @@
                         "schema": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 10,
+                            "maximum": 20,
                             "default": 5
                         }
                     },
@@ -984,6 +987,378 @@
                 }
             }
         },
+        "/v1/stored-rank-history/{region}/{name}/{tag}": {
+            "get": {
+                "operationId": "getStoredRankHistory",
+                "tags": [
+                    "Rank"
+                ],
+                "summary": "Stored rank history",
+                "description": "RR changes stored by ugiAPI (newest first) with a summary. Records accumulate as rank data is requested; matches can be missing. No Riot query cost except resolving the Riot ID.",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/region"
+                    },
+                    {
+                        "$ref": "#/components/parameters/name"
+                    },
+                    {
+                        "$ref": "#/components/parameters/tag"
+                    },
+                    {
+                        "$ref": "#/components/parameters/season"
+                    },
+                    {
+                        "$ref": "#/components/parameters/storedSize"
+                    },
+                    {
+                        "$ref": "#/components/parameters/page"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/StoredRankHistory"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/by-puuid/stored-rank-history/{region}/{puuid}": {
+            "get": {
+                "operationId": "getStoredRankHistoryByPuuid",
+                "tags": [
+                    "Rank"
+                ],
+                "summary": "Stored rank history by PUUID",
+                "description": "Same as getStoredRankHistory, by PUUID (no Riot query at all).",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/region"
+                    },
+                    {
+                        "$ref": "#/components/parameters/puuid"
+                    },
+                    {
+                        "$ref": "#/components/parameters/season"
+                    },
+                    {
+                        "$ref": "#/components/parameters/storedSize"
+                    },
+                    {
+                        "$ref": "#/components/parameters/page"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/StoredRankHistory"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/stats/{region}/{name}/{tag}": {
+            "get": {
+                "operationId": "getStats",
+                "tags": [
+                    "Matches"
+                ],
+                "summary": "Agent and map statistics",
+                "description": "Totals per agent and map from stored matches. Not lifetime totals. No Riot query cost except resolving the Riot ID.",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/region"
+                    },
+                    {
+                        "$ref": "#/components/parameters/name"
+                    },
+                    {
+                        "$ref": "#/components/parameters/tag"
+                    },
+                    {
+                        "$ref": "#/components/parameters/mode"
+                    },
+                    {
+                        "$ref": "#/components/parameters/map"
+                    },
+                    {
+                        "$ref": "#/components/parameters/agent"
+                    },
+                    {
+                        "$ref": "#/components/parameters/season"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/PlayerStats"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/by-puuid/stats/{region}/{puuid}": {
+            "get": {
+                "operationId": "getStatsByPuuid",
+                "tags": [
+                    "Matches"
+                ],
+                "summary": "Agent and map statistics by PUUID",
+                "description": "Same as getStats, by PUUID (no Riot query at all).",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/region"
+                    },
+                    {
+                        "$ref": "#/components/parameters/puuid"
+                    },
+                    {
+                        "$ref": "#/components/parameters/mode"
+                    },
+                    {
+                        "$ref": "#/components/parameters/map"
+                    },
+                    {
+                        "$ref": "#/components/parameters/agent"
+                    },
+                    {
+                        "$ref": "#/components/parameters/season"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/PlayerStats"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
         "/v1/match/{matchId}": {
             "get": {
                 "operationId": "getMatch",
@@ -1323,6 +1698,579 @@
                 }
             }
         },
+        "/v1/version": {
+            "get": {
+                "operationId": "getVersion",
+                "tags": [
+                    "Content"
+                ],
+                "summary": "Game version",
+                "description": "Current game, branch and client version.",
+                "parameters": [],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "version": {
+                                                    "type": "string"
+                                                },
+                                                "branch": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "client_version": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "engine_version": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "build_date": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/crosshair": {
+            "get": {
+                "operationId": "getCrosshair",
+                "tags": [
+                    "Content"
+                ],
+                "summary": "Crosshair image",
+                "description": "Renders an exported crosshair code on a transparent background.",
+                "parameters": [
+                    {
+                        "name": "code",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "description": "Side length in pixels.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 32,
+                            "maximum": 1024,
+                            "default": 256
+                        }
+                    },
+                    {
+                        "name": "format",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "png",
+                                "svg"
+                            ],
+                            "default": "png"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Image",
+                        "content": {
+                            "image/png": {},
+                            "image/svg+xml": {}
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/webhook": {
+            "get": {
+                "operationId": "getWebhook",
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Webhook status",
+                "description": "Status of your webhook and plan limit. URL and signing secret are managed in the panel.",
+                "parameters": [],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "configured": {
+                                                    "type": "boolean"
+                                                },
+                                                "host": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "disabled_reason": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "fail_count": {
+                                                    "type": "integer"
+                                                },
+                                                "last_success_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "last_failure_at": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "players": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "count": {
+                                                            "type": "integer"
+                                                        },
+                                                        "limit": {
+                                                            "type": "integer"
+                                                        }
+                                                    }
+                                                },
+                                                "interval": {
+                                                    "type": "integer",
+                                                    "description": "Seconds between checks"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/webhook/players": {
+            "get": {
+                "operationId": "listWebhookPlayers",
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Tracked players",
+                "description": "Players tracked by your webhook.",
+                "parameters": [],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "count": {
+                                                    "type": "integer"
+                                                },
+                                                "limit": {
+                                                    "type": "integer"
+                                                },
+                                                "players": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "$ref": "#/components/schemas/TrackedPlayer"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (If-None-Match matched the ETag)"
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            },
+            "post": {
+                "operationId": "addWebhookPlayer",
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Track a player",
+                "description": "Send region with puuid, or region with name and tag. Advanced and Premium plans.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "region": {
+                                        "$ref": "#/components/schemas/Region"
+                                    },
+                                    "puuid": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "tag": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "region"
+                                ],
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "puuid"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "name",
+                                            "tag"
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 201
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/TrackedPlayer"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "limit_reached, already_tracked",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
+        "/v1/webhook/players/{id}": {
+            "delete": {
+                "operationId": "removeWebhookPlayer",
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Stop tracking a player",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "headers": {
+                            "X-Cache": {
+                                "$ref": "#/components/headers/XCache"
+                            },
+                            "X-Upstream-Cost": {
+                                "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "RateLimit": {
+                                "$ref": "#/components/headers/RateLimit"
+                            },
+                            "RateLimit-Policy": {
+                                "$ref": "#/components/headers/RateLimitPolicy"
+                            },
+                            "ETag": {
+                                "$ref": "#/components/headers/ETag"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "const": 200
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "integer"
+                                                },
+                                                "removed": {
+                                                    "type": "boolean"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/Unavailable"
+                    }
+                }
+            }
+        },
         "/v1/status/{region}": {
             "get": {
                 "operationId": "getStatus",
@@ -1330,7 +2278,7 @@
                     "Status"
                 ],
                 "summary": "Service status",
-                "description": "Riot service status for a region. No API key needed.",
+                "description": "ugiAPI session status plus incidents and maintenances announced by Riot. No API key needed.",
                 "parameters": [
                     {
                         "$ref": "#/components/parameters/region"
@@ -1370,7 +2318,46 @@
                                             "const": 200
                                         },
                                         "data": {
-                                            "type": "object"
+                                            "type": "object",
+                                            "properties": {
+                                                "region": {
+                                                    "$ref": "#/components/schemas/Region"
+                                                },
+                                                "region_name": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": "string"
+                                                },
+                                                "scope": {
+                                                    "type": "string"
+                                                },
+                                                "available": {
+                                                    "type": "boolean"
+                                                },
+                                                "locales": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                },
+                                                "incidents": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "maintenances": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object"
+                                                    }
+                                                },
+                                                "platform_status_known": {
+                                                    "type": "boolean",
+                                                    "description": "false when Riot status could not be read"
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1600,7 +2587,7 @@
         },
         "responses": {
             "BadRequest": {
-                "description": "Invalid input (bad_request, missing_parameters, invalid_region, invalid_name, invalid_tag, invalid_puuid, invalid_match_id, invalid_act, invalid_locale, invalid_mode, invalid_map, invalid_agent, invalid_parameter, force_not_allowed)",
+                "description": "Invalid input (bad_request, missing_parameters, invalid_region, invalid_name, invalid_tag, invalid_puuid, invalid_match_id, invalid_act, invalid_locale, invalid_mode, invalid_map, invalid_agent, invalid_parameter, invalid_body, invalid_crosshair, act_unknown, force_not_allowed)",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -1620,7 +2607,7 @@
                 }
             },
             "Forbidden": {
-                "description": "ip_not_allowed, origin_not_allowed",
+                "description": "ip_not_allowed, origin_not_allowed, forbidden, tier_locked",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -2535,6 +3522,444 @@
                     }
                 }
             },
+            "TrackedPlayer": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "puuid": {
+                        "type": "string"
+                    },
+                    "region": {
+                        "$ref": "#/components/schemas/Region"
+                    },
+                    "label": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tag": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tier": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "tier_name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "rr": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "account_level": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "last_checked_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "last_change_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "last_error": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "created_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                }
+            },
+            "StatTotals": {
+                "type": "object",
+                "properties": {
+                    "matches": {
+                        "type": "integer"
+                    },
+                    "wins": {
+                        "type": "integer"
+                    },
+                    "losses": {
+                        "type": "integer"
+                    },
+                    "win_pct": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "kills": {
+                        "type": "integer"
+                    },
+                    "deaths": {
+                        "type": "integer"
+                    },
+                    "assists": {
+                        "type": "integer"
+                    },
+                    "kd": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "headshot_pct": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "adr": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "acs": {
+                        "type": [
+                            "number",
+                            "null"
+                        ]
+                    },
+                    "first_match_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "last_match_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    }
+                }
+            },
+            "PlayerStats": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tag": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "puuid": {
+                        "type": "string"
+                    },
+                    "region": {
+                        "type": "string",
+                        "description": "Riot shard (br/latam -> na)"
+                    },
+                    "filters": {
+                        "type": "object",
+                        "properties": {
+                            "mode": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "map": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "season": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "agent": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        }
+                    },
+                    "summary": {
+                        "$ref": "#/components/schemas/StatTotals"
+                    },
+                    "agents": {
+                        "type": "array",
+                        "items": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/components/schemas/StatTotals"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "agent": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "icon": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "maps": {
+                        "type": "array",
+                        "items": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/components/schemas/StatTotals"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "map": {
+                                            "type": "object",
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "name": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "StoredRankHistory": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "tag": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "puuid": {
+                        "type": "string"
+                    },
+                    "region": {
+                        "type": "string",
+                        "description": "Riot shard (br/latam -> na)"
+                    },
+                    "filters": {
+                        "type": "object",
+                        "properties": {
+                            "season": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        }
+                    },
+                    "pagination": {
+                        "type": "object",
+                        "properties": {
+                            "page": {
+                                "type": "integer"
+                            },
+                            "size": {
+                                "type": "integer"
+                            },
+                            "returned": {
+                                "type": "integer"
+                            },
+                            "total": {
+                                "type": "integer"
+                            },
+                            "pages": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "summary": {
+                        "type": "object",
+                        "properties": {
+                            "matches": {
+                                "type": "integer"
+                            },
+                            "net_rr": {
+                                "type": "integer"
+                            },
+                            "rr_gains": {
+                                "type": "integer",
+                                "description": "Matches that gained RR"
+                            },
+                            "rr_losses": {
+                                "type": "integer",
+                                "description": "Matches that lost RR"
+                            },
+                            "peak_tier_id": {
+                                "type": [
+                                    "integer",
+                                    "null"
+                                ]
+                            },
+                            "first_at": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "last_at": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "peak_tier": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        }
+                    },
+                    "history": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "match_id": {
+                                    "type": "string"
+                                },
+                                "date": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "season_id": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "map": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "name": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        }
+                                    }
+                                },
+                                "tier_id": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 27,
+                                    "description": "Competitive tier (0 = Unranked, 27 = Radiant)"
+                                },
+                                "tier": {
+                                    "type": "string"
+                                },
+                                "tier_before_id": {
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
+                                },
+                                "tier_before": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "ranked_rating_before_update": {
+                                    "type": [
+                                        "integer",
+                                        "null"
+                                    ]
+                                },
+                                "ranked_rating_after_update": {
+                                    "type": "integer"
+                                },
+                                "ranked_rating_earned": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "StoredMatches": {
                 "type": "object",
                 "properties": {
@@ -2607,71 +4032,7 @@
                         }
                     },
                     "summary": {
-                        "type": "object",
-                        "properties": {
-                            "matches": {
-                                "type": "integer"
-                            },
-                            "wins": {
-                                "type": "integer"
-                            },
-                            "losses": {
-                                "type": "integer"
-                            },
-                            "win_pct": {
-                                "type": [
-                                    "number",
-                                    "null"
-                                ]
-                            },
-                            "kills": {
-                                "type": "integer"
-                            },
-                            "deaths": {
-                                "type": "integer"
-                            },
-                            "assists": {
-                                "type": "integer"
-                            },
-                            "kd": {
-                                "type": [
-                                    "number",
-                                    "null"
-                                ]
-                            },
-                            "headshot_pct": {
-                                "type": [
-                                    "number",
-                                    "null"
-                                ]
-                            },
-                            "adr": {
-                                "type": [
-                                    "number",
-                                    "null"
-                                ]
-                            },
-                            "acs": {
-                                "type": [
-                                    "number",
-                                    "null"
-                                ]
-                            },
-                            "first_match_at": {
-                                "type": [
-                                    "string",
-                                    "null"
-                                ],
-                                "format": "date-time"
-                            },
-                            "last_match_at": {
-                                "type": [
-                                    "string",
-                                    "null"
-                                ],
-                                "format": "date-time"
-                            }
-                        }
+                        "$ref": "#/components/schemas/StatTotals"
                     },
                     "matches": {
                         "type": "array",

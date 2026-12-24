@@ -13,7 +13,7 @@ async function test(name, fn) {
 
 function mockFetch(responses, calls = []) {
   return async (url, init) => {
-    calls.push({ url: String(url), headers: init.headers });
+    calls.push({ url: String(url), headers: init.headers, method: init.method, body: init.body });
     const r = responses.shift();
     const status = r.status ?? 200;
     const body = status === 304 || r.body === undefined ? null : JSON.stringify(r.body);
@@ -87,6 +87,42 @@ await test('matchPages follows next_start', async () => {
 await test('rejects missing player reference', async () => {
   const api = new UgiApi({ apiKey: 'K', fetch: mockFetch([]) });
   assert.throws(() => api.getRank({ region: 'eu', name: 'only' }), TypeError);
+});
+
+await test('stats, stored rank history and version', async () => {
+  const calls = [];
+  const ok = () => ({ body: { status: 200, data: {} } });
+  const api = new UgiApi({ apiKey: 'K', fetch: mockFetch([ok(), ok(), ok()], calls) });
+  await api.getStats({ region: 'eu', name: 'A B', tag: 'T', agent: 'Jett' });
+  await api.getStoredRankHistory({ region: 'eu', puuid: 'p', page: 2 });
+  await api.getVersion();
+  assert.deepEqual(calls.map((c) => c.url), [
+    'https://api.ugilabs.com/v1/stats/eu/A%20B/T?agent=Jett',
+    'https://api.ugilabs.com/v1/by-puuid/stored-rank-history/eu/p?page=2',
+    'https://api.ugilabs.com/v1/version',
+  ]);
+});
+
+await test('crosshair returns bytes, and JSON errors still throw', async () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const calls = [];
+  const replies = [new Response(png, { headers: { 'Content-Type': 'image/png' } }), new Response(JSON.stringify({ status: 400, error: 'bad', code: 'invalid_crosshair' }), { status: 400 })];
+  const api = new UgiApi({ apiKey: 'K', fetch: async (url) => { calls.push(String(url)); return replies.shift(); } });
+  assert.deepEqual((await api.getCrosshair({ code: '0;P;c;5', size: 128 })).data, png);
+  assert.equal(calls[0], 'https://api.ugilabs.com/v1/crosshair?code=0%3BP%3Bc%3B5&size=128');
+  await assert.rejects(api.getCrosshair({ code: 'x' }), (e) => e.code === 'invalid_crosshair');
+});
+
+await test('adds and removes webhook players', async () => {
+  const calls = [];
+  const api = new UgiApi({ apiKey: 'K', fetch: mockFetch([{ status: 201, body: { status: 201, data: { id: 7 } } }, { body: { status: 200, data: { id: 7, removed: true } } }], calls) });
+  assert.equal((await api.addWebhookPlayer({ region: 'eu', name: 'A', tag: 'B', label: 'me' })).data.id, 7);
+  await api.removeWebhookPlayer({ id: 7 });
+  assert.equal(calls[0].method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].body), { region: 'eu', name: 'A', tag: 'B', label: 'me' });
+  assert.equal(calls[0].headers['Content-Type'], 'application/json');
+  assert.equal(calls[1].method, 'DELETE');
+  assert.equal(calls[1].url, 'https://api.ugilabs.com/v1/webhook/players/7');
 });
 
 await test('parses IETF RateLimit headers', async () => {

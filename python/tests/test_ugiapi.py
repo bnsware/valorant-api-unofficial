@@ -49,6 +49,42 @@ def test_by_puuid():
     assert s.calls[0][1] == {"map": "Ascent", "page": 2}
 
 
+def test_new_reads():
+    ok = (200, {"status": 200, "data": {}}, {})
+    s = FakeSession([ok, ok, ok])
+    api = UgiApi("K", session=s)
+    api.get_stats("eu", "A B", "T", agent="Jett")
+    api.get_stored_rank_history("eu", puuid="p", page=2)
+    api.get_version()
+    base = "https://api.ugilabs.com/v1/"
+    assert [c[0] for c in s.calls] == [base + "stats/eu/A%20B/T", base + "by-puuid/stored-rank-history/eu/p", base + "version"]
+    assert s.calls[0][1] == {"agent": "Jett"} and s.calls[1][1] == {"page": 2}
+
+
+def test_crosshair_bytes():
+    s = FakeSession([(200, {"x": 1}, {})])
+    assert UgiApi("K", session=s).get_crosshair("0;P;c;5", size=128).data == b'{"x": 1}'
+    assert s.calls[0][1] == {"code": "0;P;c;5", "size": 128}
+
+
+def test_webhook_players():
+    s = FakeSession([(201, {"status": 201, "data": {"id": 7}}, {}), (200, {"status": 200, "data": {"id": 7, "removed": True}}, {})])
+    sent = []
+
+    def request(method, url, params=None, json=None, headers=None, timeout=None):
+        sent.append((method, url, json))
+        return s.get(url, params, headers, timeout)
+
+    s.request = request
+    api = UgiApi("K", session=s)
+    assert api.add_webhook_player("eu", "A", "B", label="me").data["id"] == 7
+    assert api.remove_webhook_player(7).data["removed"] is True
+    assert sent == [
+        ("POST", "https://api.ugilabs.com/v1/webhook/players", {"region": "eu", "name": "A", "tag": "B", "label": "me"}),
+        ("DELETE", "https://api.ugilabs.com/v1/webhook/players/7", None),
+    ]
+
+
 def test_error():
     s = FakeSession([(404, {"status": 404, "error": "Player not found", "code": "player_not_found", "request_id": "r1"}, {})])
     try:

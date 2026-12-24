@@ -45,14 +45,22 @@ Every method returns a `Result` with `.data` and `.meta`. Player methods take `n
 | --- | --- | --- |
 | `get_account(name, tag)` / `get_account(puuid=…)` | `/v1/account` | `region`, `enrich` |
 | `get_rank(region, name, tag)` | `/v1/rank` | `force` (Premium) |
-| `get_rank_history(region, name, tag)` | `/v1/rank-history` | `size` (1–10), `force` |
+| `get_rank_history(region, name, tag)` | `/v1/rank-history` | `size` (1–20), `force` |
 | `get_matches(region, name, tag)` | `/v1/matches` | `size`, `mode`, `start`, `force` |
 | `iter_match_pages(region, name, tag)` | `/v1/matches` | generator that follows `pagination.next_start`; `max_pages` |
 | `get_stored_matches(region, name, tag)` | `/v1/stored-matches` | `mode`, `map`, `agent`, `season`, `size`, `page` |
+| `get_stored_rank_history(region, name, tag)` | `/v1/stored-rank-history` | `season`, `size`, `page` |
+| `get_stats(region, name, tag)` | `/v1/stats` | `mode`, `map`, `agent`, `season` |
 | `get_match(match_id)` | `/v1/match` | `region` |
 | `get_leaderboard(region)` | `/v1/leaderboard` | `act_id`, `size`, `start`, `search` |
 | `get_content()` | `/v1/content` | `locale` |
 | `get_status(region)` | `/v1/status` | no key needed |
+| `get_version()` | `/v1/version` | |
+| `get_crosshair(code)` | `/v1/crosshair` | `size` (32–1024), `format` (`png`, `svg`); `.data` is `bytes` |
+| `get_webhook()` | `/v1/webhook` | status and player limit |
+| `get_webhook_players()` | `/v1/webhook/players` | |
+| `add_webhook_player(region, name, tag)` | `POST /v1/webhook/players` | `puuid`, `label` |
+| `remove_webhook_player(id)` | `DELETE /v1/webhook/players/{id}` | |
 | `request(path, params)` | any | low-level escape hatch |
 
 `meta` fields: `cache`, `age`, `cache_ttl`, `upstream_cost`, `rate_limit`, `daily`, `upstream`, `upstream_daily` (each `Window(limit, remaining, reset)`), `policy`, `windows` (parsed IETF headers), `etag`, `not_modified`, `request_id`, `retry_after`, `deprecation`.

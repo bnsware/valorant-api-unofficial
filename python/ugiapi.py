@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 import requests
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __all__ = ["UgiApi", "UgiApiError", "Result", "Meta", "verify_webhook", "parse_ratelimit_header", "REGIONS", "MODES"]
 
 DEFAULT_BASE_URL = "https://api.ugilabs.com"
@@ -152,19 +152,26 @@ class UgiApi:
         self.user_agent = f"{user_agent} {ua}" if user_agent else ua
 
     # ------------------------------------------------------------ core
-    def request(self, path: str, params: Optional[Dict[str, Any]] = None, etag: Optional[str] = None) -> Result:
+    def request(self, path: str, params: Optional[Dict[str, Any]] = None, etag: Optional[str] = None, *,
+                method: str = "GET", json: Optional[dict] = None, raw: bool = False) -> Result:
+        """Low-level request. `json` is the request body; `raw=True` returns bytes (images)."""
         query = {k: v for k, v in (params or {}).items() if v is not None and v != "" and v is not False}
-        headers = {"Accept": "application/json", "User-Agent": self.user_agent}
+        headers = {"Accept": "*/*" if raw else "application/json", "User-Agent": self.user_agent}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         if etag:
             headers["If-None-Match"] = etag
         attempt = 0
         while True:
-            r = self.session.get(self.base_url + path, params=query, headers=headers, timeout=self.timeout)
+            if method == "GET":
+                r = self.session.get(self.base_url + path, params=query, headers=headers, timeout=self.timeout)
+            else:
+                r = self.session.request(method, self.base_url + path, params=query, json=json, headers=headers, timeout=self.timeout)
             meta = Meta.from_response(r)
             if r.status_code == 304:
                 return Result(None, meta)
+            if raw and r.ok:
+                return Result(r.content, meta)
             try:
                 body = r.json()
             except ValueError:
@@ -211,7 +218,7 @@ class UgiApi:
     def get_rank_history(self, region: str, name: Optional[str] = None, tag: Optional[str] = None, *,
                          puuid: Optional[str] = None, size: Optional[int] = None, force: bool = False,
                          etag: Optional[str] = None) -> Result:
-        """Recent competitive RR changes (size 1-10)."""
+        """Recent competitive RR changes (size 1-20)."""
         return self.request(self._player("rank-history", region, name, tag, puuid),
                             {"size": size, "force": "true" if force else None}, etag)
 
@@ -243,6 +250,20 @@ class UgiApi:
         return self.request(self._player("stored-matches", region, name, tag, puuid),
                             {"mode": mode, "map": map, "agent": agent, "season": season, "size": size, "page": page}, etag)
 
+    def get_stored_rank_history(self, region: str, name: Optional[str] = None, tag: Optional[str] = None, *,
+                                puuid: Optional[str] = None, season: Optional[str] = None, size: Optional[int] = None,
+                                page: Optional[int] = None, etag: Optional[str] = None) -> Result:
+        """RR changes kept by ugiAPI, newest first, with a summary. No Riot query cost."""
+        return self.request(self._player("stored-rank-history", region, name, tag, puuid),
+                            {"season": season, "size": size, "page": page}, etag)
+
+    def get_stats(self, region: str, name: Optional[str] = None, tag: Optional[str] = None, *,
+                  puuid: Optional[str] = None, mode: Optional[str] = None, map: Optional[str] = None,
+                  agent: Optional[str] = None, season: Optional[str] = None, etag: Optional[str] = None) -> Result:
+        """Totals per agent and per map from stored matches (not lifetime totals). No Riot query cost."""
+        return self.request(self._player("stats", region, name, tag, puuid),
+                            {"mode": mode, "map": map, "agent": agent, "season": season}, etag)
+
     def get_match(self, match_id: str, region: Optional[str] = None, etag: Optional[str] = None) -> Result:
         """Full match details. `region` is an optional hint."""
         return self.request(f"/v1/match/{_q(match_id)}", {"region": region}, etag)
@@ -258,6 +279,36 @@ class UgiApi:
     def get_status(self, region: str, etag: Optional[str] = None) -> Result:
         """Service status. No API key needed."""
         return self.request(f"/v1/status/{_q(region)}", None, etag)
+
+    def get_version(self, etag: Optional[str] = None) -> Result:
+        """Current game version."""
+        return self.request("/v1/version", None, etag)
+
+    def get_crosshair(self, code: str, size: Optional[int] = None, format: Optional[str] = None,
+                      etag: Optional[str] = None) -> Result:
+        """Crosshair code as an image. `.data` is the PNG or SVG file as bytes."""
+        return self.request("/v1/crosshair", {"code": code, "size": size, "format": format}, etag, raw=True)
+
+    # ------------------------------------------------------------ webhook players (Advanced and Premium)
+    def get_webhook(self) -> Result:
+        """Your webhook status and player limit."""
+        return self.request("/v1/webhook")
+
+    def get_webhook_players(self) -> Result:
+        return self.request("/v1/webhook/players")
+
+    def add_webhook_player(self, region: str, name: Optional[str] = None, tag: Optional[str] = None, *,
+                           puuid: Optional[str] = None, label: Optional[str] = None) -> Result:
+        """Track a player by name and tag, or by puuid."""
+        self._player("webhook/players", region, name, tag, puuid)
+        body = {"region": region, "puuid": puuid} if puuid else {"region": region, "name": name, "tag": tag}
+        if label:
+            body["label"] = label
+        return self.request("/v1/webhook/players", method="POST", json=body)
+
+    def remove_webhook_player(self, player_id: int) -> Result:
+        """Stop tracking. The id comes from get_webhook_players()."""
+        return self.request(f"/v1/webhook/players/{_q(player_id)}", method="DELETE")
 
 
 def verify_webhook(secret: str, body: Union[bytes, str], signature: Optional[str], timestamp: Union[str, int, None],

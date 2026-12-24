@@ -1,4 +1,4 @@
-// Type definitions for ugiapi (ugiAPI v1.2.0)
+// Type definitions for ugiapi (ugiAPI v1.3.0)
 
 export type Region = 'eu' | 'na' | 'ap' | 'kr' | 'br' | 'latam';
 export type Mode =
@@ -42,8 +42,8 @@ export interface Result<T> { data: T; meta: Meta }
 export type ErrorCode =
   | 'bad_request' | 'missing_parameters' | 'invalid_region' | 'invalid_name' | 'invalid_tag' | 'invalid_puuid'
   | 'invalid_match_id' | 'invalid_act' | 'invalid_locale' | 'invalid_mode' | 'invalid_map' | 'invalid_agent'
-  | 'invalid_parameter' | 'force_not_allowed' | 'api_key_missing' | 'api_key_invalid' | 'ip_not_allowed'
-  | 'origin_not_allowed' | 'player_not_found' | 'not_found' | 'endpoint_not_found' | 'method_not_allowed'
+  | 'invalid_parameter' | 'invalid_body' | 'invalid_crosshair' | 'act_unknown' | 'force_not_allowed' | 'api_key_missing' | 'api_key_invalid' | 'ip_not_allowed'
+  | 'origin_not_allowed' | 'forbidden' | 'tier_locked' | 'limit_reached' | 'already_tracked' | 'player_not_found' | 'not_found' | 'endpoint_not_found' | 'method_not_allowed'
   | 'rate_limited' | 'daily_quota_exceeded' | 'user_daily_quota_exceeded' | 'upstream_budget_exceeded'
   | 'upstream_rate_limited' | 'service_unavailable' | 'maintenance' | (string & {});
 
@@ -262,6 +262,87 @@ export interface StoredMatches {
   matches: StoredMatch[];
 }
 
+export interface StatTotals {
+  matches: number; wins: number; losses: number; win_pct: number | null;
+  kills: number; deaths: number; assists: number; kd: number | null;
+  headshot_pct: number | null; adr: number | null; acs: number | null;
+  first_match_at?: string | null; last_match_at?: string | null;
+}
+
+export interface PlayerStats {
+  name: string | null;
+  tag: string | null;
+  puuid: string;
+  region: string;
+  filters: { mode: string | null; map: string | null; season: string | null; agent: string | null };
+  summary: StatTotals;
+  agents: Array<StatTotals & { agent: { id: string; name: string | null; icon: string | null } }>;
+  maps: Array<StatTotals & { map: { id: string; name: string | null } }>;
+}
+
+export interface StoredRankHistory {
+  name: string | null;
+  tag: string | null;
+  puuid: string;
+  region: string;
+  filters: { season: string | null };
+  pagination: { page: number; size: number; returned: number; total: number; pages: number };
+  summary: {
+    matches: number; net_rr: number;
+    /** Matches that gained / lost RR */
+    rr_gains: number; rr_losses: number;
+    peak_tier_id: number | null; peak_tier: string | null;
+    first_at: string | null; last_at: string | null;
+  };
+  history: Array<{
+    match_id: string;
+    date: string | null;
+    season_id: string | null;
+    map: { id: string | null; name: string | null };
+    tier_id: number;
+    tier: string;
+    tier_before_id: number | null;
+    tier_before: string | null;
+    ranked_rating_before_update: number | null;
+    ranked_rating_after_update: number;
+    ranked_rating_earned: number;
+  }>;
+}
+
+export interface GameVersion {
+  version: string; branch: string | null; client_version: string | null; engine_version: string | null; build_date: string | null;
+}
+
+export interface WebhookStatus {
+  configured: boolean;
+  host: string | null;
+  enabled: boolean;
+  disabled_reason: string | null;
+  fail_count: number;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  players: { count: number; limit: number };
+  /** Seconds between checks */
+  interval: number;
+}
+
+export interface TrackedPlayer {
+  id: number;
+  puuid: string;
+  region: string;
+  label: string | null;
+  name: string | null;
+  tag: string | null;
+  tier: number | null;
+  tier_name: string | null;
+  rr: number | null;
+  account_level: number | null;
+  last_checked_at: string | null;
+  last_change_at: string | null;
+  last_error: string | null;
+  created_at: string | null;
+}
+
 export interface Leaderboard {
   act_id: string;
   total_players: number;
@@ -281,7 +362,7 @@ export interface Leaderboard {
 // ------------------------------------------------------------------ client
 export declare class UgiApi {
   constructor(options?: ClientOptions);
-  request<T = unknown>(path: string, query?: Record<string, unknown>, options?: RequestOptions): Promise<Result<T>>;
+  request<T = unknown>(path: string, query?: Record<string, unknown>, options?: RequestOptions & { method?: string; body?: unknown; raw?: boolean }): Promise<Result<T>>;
 
   getAccount(p: PlayerRef & { region?: Region; enrich?: boolean } & RequestOptions): Promise<Result<Account>>;
   getRank(p: PlayerRef & { region: Region; force?: boolean } & RequestOptions): Promise<Result<Rank>>;
@@ -289,10 +370,18 @@ export declare class UgiApi {
   getMatches(p: PlayerRef & { region: Region; size?: number; mode?: Mode; start?: number; force?: boolean } & RequestOptions): Promise<Result<MatchList>>;
   matchPages(p: PlayerRef & { region: Region; size?: number; mode?: Mode; start?: number; maxPages?: number }): AsyncGenerator<Result<MatchList>, void, unknown>;
   getStoredMatches(p: PlayerRef & { region: Region; mode?: Mode; map?: string; agent?: string; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredMatches>>;
+  getStoredRankHistory(p: PlayerRef & { region: Region; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredRankHistory>>;
+  getStats(p: PlayerRef & { region: Region; mode?: Mode; map?: string; agent?: string; season?: string } & RequestOptions): Promise<Result<PlayerStats>>;
   getMatch(p: { matchId: string; region?: Region } & RequestOptions): Promise<Result<MatchDetail>>;
   getLeaderboard(p: { region: Region; actId?: string; size?: number; start?: number; search?: string } & RequestOptions): Promise<Result<Leaderboard>>;
   getContent(p?: { locale?: Locale } & RequestOptions): Promise<Result<Record<string, unknown>>>;
   getStatus(p: { region: Region } & RequestOptions): Promise<Result<Record<string, unknown>>>;
+  getVersion(p?: RequestOptions): Promise<Result<GameVersion>>;
+  getCrosshair(p: { code: string; size?: number; format?: 'png' | 'svg' } & RequestOptions): Promise<Result<Uint8Array>>;
+  getWebhook(p?: { signal?: AbortSignal }): Promise<Result<WebhookStatus>>;
+  getWebhookPlayers(p?: { signal?: AbortSignal }): Promise<Result<{ count: number; limit: number; players: TrackedPlayer[] }>>;
+  addWebhookPlayer(p: PlayerRef & { region: Region; label?: string; signal?: AbortSignal }): Promise<Result<TrackedPlayer>>;
+  removeWebhookPlayer(p: { id: number; signal?: AbortSignal }): Promise<Result<{ id: number; removed: boolean }>>;
 }
 
 export declare function parseRateLimitHeader(value: string | null): Record<string, RateLimitItem>;
