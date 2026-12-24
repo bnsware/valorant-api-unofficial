@@ -14,6 +14,9 @@
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
   <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/ugiapi"><img alt="npm" src="https://img.shields.io/npm/v/ugiapi?style=flat-square&color=141B2A"></a>
+  <a href="https://pypi.org/project/ugiapi/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ugiapi?style=flat-square&color=141B2A"></a>
+  <a href="https://packagist.org/packages/bnsware/ugiapi"><img alt="Packagist" src="https://img.shields.io/packagist/v/bnsware/ugiapi?style=flat-square&color=141B2A"></a>
   <a href="LICENSE"><img alt="MIT lisansı" src="https://img.shields.io/badge/lisans-MIT-141B2A?style=flat-square"></a>
 </p>
 
@@ -152,7 +155,7 @@ Bütün alanlar [dokümantasyonda](https://api.ugilabs.com/docs/?lang=tr) ve [`o
 | | JavaScript / TypeScript | Python | PHP |
 | --- | --- | --- | --- |
 | Gereken | Node.js 18+, Deno veya Bun | Python 3.8+, `requests` | `curl` eklentili PHP 8.1+ |
-| Kurulum | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | `composer require bnsware/ugiapi` |
+| Kurulum | `npm install ugiapi` | `pip install ugiapi` | `composer require bnsware/ugiapi` |
 | Rehber (İngilizce) | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
@@ -204,9 +207,12 @@ Başka bir dil mi kullanıyorsunuz? [`openapi.json`](openapi.json) dosyasından 
 | `/rank` komutlu Discord botu | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) | |
 | Terminalde oyuncu özeti | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) | |
 | En çok oynanan ajanlar, haritalar ve RR gidişatı | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) | [agent_stats.php](php/examples/agent_stats.php) |
+| Bütün takımın rankı tek seferde | [team-ranks.js](js/examples/team-ranks.js) | [team_ranks.py](python/examples/team_ranks.py) | |
 | Webhook alıcısı | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) | [webhook.php](php/examples/webhook.php) |
 | Kanala rank kartı gönderme | |  | [discord_rank.php](php/examples/discord_rank.php) |
 | Önbellekli küçük rank sayfası | |  | [rank_page.php](php/examples/rank_page.php) |
+
+Bütün örnekler yayındaki paketleri kullanır. Dosyayı boş bir klasöre kopyalayın, en üstünde yazan kurulum komutunu çalıştırın ve anahtarınızla başlatın.
 
 Önizlemeli örneklerin tamamı: [api.ugilabs.com/examples](https://api.ugilabs.com/examples?lang=tr).
 

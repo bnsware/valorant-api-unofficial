@@ -14,6 +14,9 @@
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
   <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
+  <a href="https://www.npmjs.com/package/ugiapi"><img alt="npm" src="https://img.shields.io/npm/v/ugiapi?style=flat-square&color=141B2A"></a>
+  <a href="https://pypi.org/project/ugiapi/"><img alt="PyPI" src="https://img.shields.io/pypi/v/ugiapi?style=flat-square&color=141B2A"></a>
+  <a href="https://packagist.org/packages/bnsware/ugiapi"><img alt="Packagist" src="https://img.shields.io/packagist/v/bnsware/ugiapi?style=flat-square&color=141B2A"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-141B2A?style=flat-square"></a>
 </p>
 
@@ -152,7 +155,7 @@ Every field is described in the [documentation](https://api.ugilabs.com/docs/) a
 | | JavaScript / TypeScript | Python | PHP |
 | --- | --- | --- | --- |
 | Needs | Node.js 18+, Deno or Bun | Python 3.8+, `requests` | PHP 8.1+ with `curl` |
-| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | `composer require bnsware/ugiapi` |
+| Install | `npm install ugiapi` | `pip install ugiapi` | `composer require bnsware/ugiapi` |
 | Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
@@ -204,9 +207,12 @@ Another language? Generate a client from [`openapi.json`](openapi.json) with [Op
 | Discord bot with a `/rank` command | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) | |
 | Player overview in the terminal | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) | |
 | Most played agents and maps, RR trend | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) | [agent_stats.php](php/examples/agent_stats.php) |
+| Ranks of a whole team at once | [team-ranks.js](js/examples/team-ranks.js) | [team_ranks.py](python/examples/team_ranks.py) | |
 | Webhook receiver | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) | [webhook.php](php/examples/webhook.php) |
 | Post a rank card to a Discord channel | |  | [discord_rank.php](php/examples/discord_rank.php) |
 | Small rank page with a cache | |  | [rank_page.php](php/examples/rank_page.php) |
+
+Every example uses the published package. Copy a file into an empty folder, run the install command written at its top and start it with your key.
 
 More, with previews: [api.ugilabs.com/examples](https://api.ugilabs.com/examples).
 

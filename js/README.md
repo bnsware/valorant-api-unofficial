@@ -7,7 +7,7 @@ New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main R
 ## Install
 
 ```bash
-npm install github:bnsware/valorant-api-unofficial
+npm install ugiapi
 ```
 
 ```js

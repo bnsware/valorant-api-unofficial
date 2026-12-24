@@ -1,4 +1,5 @@
 // Most played agents and maps, plus the RR trend, from stored data (no Riot query cost by PUUID).
+// npm install ugiapi
 // UGIAPI_KEY=... node agent-stats.js eu Name#Tag
 import { UgiApi } from 'ugiapi';
 

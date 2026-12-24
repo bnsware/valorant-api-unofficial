@@ -1,5 +1,6 @@
 """Most played agents and maps, plus the RR trend, from stored data (no Riot query cost by PUUID).
 
+pip install ugiapi
 UGIAPI_KEY=... python agent_stats.py eu Name#Tag
 """
 import os

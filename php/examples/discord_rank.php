@@ -1,7 +1,7 @@
 <?php
 // Posts a rank card to a Discord channel. Run it by hand or with cron.
 // UGIAPI_KEY=... DISCORD_WEBHOOK_URL=... php discord_rank.php eu Name#Tag
-require __DIR__ . '/../ugiapi.php'; // with Composer: require 'vendor/autoload.php';
+require __DIR__ . '/vendor/autoload.php'; // composer require bnsware/ugiapi
 
 use UgiApi\UgiApiException;
 use UgiApi\UgiApi;

@@ -1,5 +1,6 @@
 """Player overview: rank, recent competitive games and long-term stats.
 
+pip install ugiapi
 UGIAPI_KEY=... python player_stats.py eu Name#Tag
 """
 import os

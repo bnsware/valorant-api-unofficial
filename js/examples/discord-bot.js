@@ -1,5 +1,5 @@
 // /rank slash command for Discord (discord.js v14).
-// npm i discord.js github:bnsware/valorant-api-unofficial
+// npm i discord.js ugiapi
 // DISCORD_TOKEN=... UGIAPI_KEY=... node discord-bot.js
 // The /rank command is registered when the bot starts.
 import { Client, Events, GatewayIntentBits, SlashCommandBuilder } from 'discord.js';

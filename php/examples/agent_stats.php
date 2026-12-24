@@ -1,6 +1,6 @@
 <?php
 // Most played agents and maps from stored data. UGIAPI_KEY=... php agent_stats.php eu Name#Tag
-require __DIR__ . '/../ugiapi.php'; // with Composer: require 'vendor/autoload.php';
+require __DIR__ . '/vendor/autoload.php'; // composer require bnsware/ugiapi
 
 use UgiApi\UgiApiException;
 use UgiApi\UgiApi;

@@ -1,4 +1,5 @@
 // Player overview in the terminal: rank, recent competitive games and long-term stats.
+// npm install ugiapi
 // UGIAPI_KEY=... node player-stats.js eu Name#Tag
 import { UgiApi } from 'ugiapi';
 

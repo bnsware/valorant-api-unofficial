@@ -1,4 +1,5 @@
 // Minimal webhook receiver (Node.js, no framework).
+// npm install ugiapi
 // UGIAPI_WEBHOOK_SECRET=whsec_... node webhook-server.js   then set https://your-host/ugi as the URL in the panel.
 import { createServer } from 'node:http';
 import { WebhookReceiver } from 'ugiapi';

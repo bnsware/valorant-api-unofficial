@@ -1,7 +1,7 @@
 <?php
 // Webhook receiver. Put it on your HTTPS site, set its address in the panel and
 // store your secret in the UGIAPI_WEBHOOK_SECRET environment variable.
-require __DIR__ . '/../ugiapi.php'; // with Composer: require 'vendor/autoload.php';
+require __DIR__ . '/vendor/autoload.php'; // composer require bnsware/ugiapi
 
 use UgiApi\WebhookReceiver;
 

@@ -1,7 +1,7 @@
 <?php
 // A small rank page. Put your key in the UGIAPI_KEY environment variable, then: php -S localhost:8000 rank_page.php
 // Open http://localhost:8000/?player=Name%23Tag&region=eu
-require __DIR__ . '/../ugiapi.php'; // with Composer: require 'vendor/autoload.php';
+require __DIR__ . '/vendor/autoload.php'; // composer require bnsware/ugiapi
 
 use UgiApi\UgiApiException;
 use UgiApi\UgiApi;
