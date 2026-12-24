@@ -152,7 +152,7 @@ Every field is described in the [documentation](https://api.ugilabs.com/docs/) a
 | | JavaScript / TypeScript | Python | PHP |
 | --- | --- | --- | --- |
 | Needs | Node.js 18+, Deno or Bun | Python 3.8+, `requests` | PHP 8.1+ with `curl` |
-| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | copy [`ugiapi.php`](php/ugiapi.php) into your project |
+| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | `composer require bnsware/ugiapi` |
 | Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
@@ -177,7 +177,7 @@ print("requests left this minute:", res.meta.rate_limit.remaining)
 ```
 
 ```php
-require 'ugiapi.php';
+require 'vendor/autoload.php';
 
 $api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
 $res = $api->player('eu', 'Name#Tag')->rank();

@@ -152,7 +152,7 @@ Bütün alanlar [dokümantasyonda](https://api.ugilabs.com/docs/?lang=tr) ve [`o
 | | JavaScript / TypeScript | Python | PHP |
 | --- | --- | --- | --- |
 | Gereken | Node.js 18+, Deno veya Bun | Python 3.8+, `requests` | `curl` eklentili PHP 8.1+ |
-| Kurulum | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | [`ugiapi.php`](php/ugiapi.php) dosyasını projenize kopyalayın |
+| Kurulum | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | `composer require bnsware/ugiapi` |
 | Rehber (İngilizce) | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
@@ -177,7 +177,7 @@ print("bu dakika kalan istek:", res.meta.rate_limit.remaining)
 ```
 
 ```php
-require 'ugiapi.php';
+require 'vendor/autoload.php';
 
 $api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
 $res = $api->player('eu', 'Isim#Etiket')->rank();

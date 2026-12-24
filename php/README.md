@@ -6,10 +6,14 @@ New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main R
 
 ## Install
 
-Copy [`ugiapi.php`](ugiapi.php) into your project.
+```bash
+composer require bnsware/ugiapi
+```
+
+No Composer? Copy [`ugiapi.php`](ugiapi.php) into your project and `require` it instead.
 
 ```php
-require 'ugiapi.php';
+require 'vendor/autoload.php';
 
 use UgiApi\UgiApiException;
 use UgiApi\UgiApi;
