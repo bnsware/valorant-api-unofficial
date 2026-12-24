@@ -6,13 +6,14 @@
 
 <p align="center">
   Rank, RR geçmişi, maçlar, ajan istatistikleri ve liderlik tablosu; temiz JSON olarak.<br>
-  Ücretsiz başlayın, JavaScript ve Python kütüphaneleri hazır.
+  Ücretsiz başlayın, JavaScript, Python ve PHP kütüphaneleri hazır.
 </p>
 
 <p align="center">
   <a href="https://api.ugilabs.com/changelog"><img alt="API sürümü 1.3.0" src="https://img.shields.io/badge/API-v1.3.0-FF4D64?style=flat-square"></a>
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
+  <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT lisansı" src="https://img.shields.io/badge/lisans-MIT-141B2A?style=flat-square"></a>
 </p>
 
@@ -148,17 +149,17 @@ Bütün alanlar [dokümantasyonda](https://api.ugilabs.com/docs/?lang=tr) ve [`o
 
 ## Kütüphaneler
 
-| | JavaScript / TypeScript | Python |
-| --- | --- | --- |
-| Gereken | Node.js 18+, Deno veya Bun | Python 3.8+, `requests` |
-| Kurulum | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` |
-| Rehber (İngilizce) | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) |
+| | JavaScript / TypeScript | Python | PHP |
+| --- | --- | --- | --- |
+| Gereken | Node.js 18+, Deno veya Bun | Python 3.8+, `requests` | `curl` eklentili PHP 8.1+ |
+| Kurulum | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | [`ugiapi.php`](php/ugiapi.php) dosyasını projenize kopyalayın |
+| Rehber (İngilizce) | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
 import { UgiApi } from 'ugiapi';
 
 const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data, meta } = await api.getRank({ region: 'eu', name: 'Isim', tag: 'Etiket' });
+const { data, meta } = await api.player('eu', 'Isim#Etiket').rank();
 
 console.log(data.current_data.currenttierpatched, data.current_data.ranking_in_tier, 'RR');
 console.log('bu dakika kalan istek:', meta.rateLimit.remaining);
@@ -169,31 +170,45 @@ import os
 from ugiapi import UgiApi
 
 api = UgiApi(os.environ["UGIAPI_KEY"])
-res = api.get_rank("eu", "Isim", "Etiket")
+res = api.player("eu", "Isim#Etiket").rank()
 
 print(res.data["current_data"]["currenttierpatched"], res.data["current_data"]["ranking_in_tier"], "RR")
 print("bu dakika kalan istek:", res.meta.rate_limit.remaining)
 ```
 
-İki kütüphane de bütün uç noktaları kapsar ve:
+```php
+require 'ugiapi.php';
 
-- `429` ve `503` yanıtlarında API'nin söylediği süre kadar bekleyip yeniden dener; günlük kota bittiyse denemez
-- sabit bir `code` taşıyan tek tip hata verir
-- limitleri, önbellek durumunu ve maliyeti `meta` içinde sunar
-- webhook imzasını doğrular
+$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
+$res = $api->player('eu', 'Isim#Etiket')->rank();
+
+echo $res->data['current_data']['currenttierpatched'], ' ', $res->data['current_data']['ranking_in_tier'], " RR\n";
+echo 'bu dakika kalan istek: ', $res->meta->rateLimit['remaining'], "\n";
+```
+
+Üçü de bütün uç noktaları kapsar ve sıkıcı işleri sizin yerinize yapar:
+
+- **Limitler:** dakikalık limit bitince yavaşlar; `429` ve `503` yanıtlarında API'nin söylediği süre kadar bekleyip yeniden dener. Günlük kota bittiyse denemez.
+- **Önbellek:** açarsanız aynı soru yeniden istek harcamaz. Eskiyen yanıt ETag ile kontrol edilir.
+- **Hatalar:** sabit bir `code` taşıyan tek tip hata; limitler, önbellek durumu ve maliyet `meta` içinde.
+- **Discord:** rank verisini tek satırda hazır karta çevirir.
+- **Webhook:** bildirimin imzasını doğrular. JavaScript ve Python ayrıca tekrarları atlar ve her olay için sizin fonksiyonunuzu çağırır.
+- **Python ve asyncio:** `AsyncUgiApi` aynı komutları `await` ile sunar, Discord botunuz donmaz.
 
 Başka bir dil mi kullanıyorsunuz? [`openapi.json`](openapi.json) dosyasından [OpenAPI Generator](https://openapi-generator.tech/) ile kütüphane üretebilir ya da dosyayı Postman'e aktarabilirsiniz.
 
 ## Hazır örnekler
 
-| Örnek | JavaScript | Python |
-| --- | --- | --- |
-| `/rank` komutlu Discord botu | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) |
-| Terminalde oyuncu özeti | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) |
-| En çok oynanan ajanlar, haritalar ve RR gidişatı | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) |
-| Webhook alıcısı | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) |
+| Örnek | JavaScript | Python | PHP |
+| --- | --- | --- | --- |
+| `/rank` komutlu Discord botu | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) | |
+| Terminalde oyuncu özeti | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) | |
+| En çok oynanan ajanlar, haritalar ve RR gidişatı | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) | [agent_stats.php](php/examples/agent_stats.php) |
+| Webhook alıcısı | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) | [webhook.php](php/examples/webhook.php) |
+| Kanala rank kartı gönderme | |  | [discord_rank.php](php/examples/discord_rank.php) |
+| Önbellekli küçük rank sayfası | |  | [rank_page.php](php/examples/rank_page.php) |
 
-Önizlemeli örneklerin tamamı ve PHP hâlleri: [api.ugilabs.com/examples](https://api.ugilabs.com/examples?lang=tr).
+Önizlemeli örneklerin tamamı: [api.ugilabs.com/examples](https://api.ugilabs.com/examples?lang=tr).
 
 **Yayıncı mısınız?** Kod yazmanız gerekmeyebilir. Paneldeki [yayın araçları](https://api.ugilabs.com/panel/stream) OBS için canlı rank kutusu, Nightbot ve StreamElements için `!rank` komutu verir.
 
@@ -205,6 +220,7 @@ Başka bir dil mi kullanıyorsunuz? [`openapi.json`](openapi.json) dosyasından 
 | Bir istekte maç | 5 | 10 | 20 |
 | Bir sayfada kayıt | 20 | 50 | 100 |
 | `?force=true` ile önbelleği atlama | – | – | ✓ |
+| [Webhook](#webhook) | – | – | ✓ |
 
 Her anahtar için üç şey sayılır:
 
@@ -212,7 +228,7 @@ Her anahtar için üç şey sayılır:
 2. **Günlük istek**, her gün 00:00 UTC'de sıfırlanır
 3. **Riot sorgu bütçesi**: yalnızca Riot'tan taze veri çekmemiz gerektiğinde harcanır. Önbellekten gelen yanıtlar bedavadır.
 
-Paketlerin güncel rakamları, veri tazeliği ve webhook durumu [canlı tabloda](https://api.ugilabs.com/docs/?lang=tr#rate-limiting). Değişebildikleri için koda sabit yazmayın, yanıt başlıklarından okuyun.
+Paketlerin güncel rakamları ve veri tazeliği [canlı tabloda](https://api.ugilabs.com/docs/?lang=tr#rate-limiting). Değişebildikleri için koda sabit yazmayın, yanıt başlıklarından okuyun.
 
 ## Daha az istek harcamak
 
@@ -253,7 +269,7 @@ Programınızda `code` alanına bakın. `error` metni insanlar içindir, değiş
 
 ## Webhook
 
-Tekrar tekrar sormak yerine biz size haber verelim. [Panelde](https://api.ugilabs.com/panel/webhooks) bir adres girin, takip edilecek oyuncuları oradan ya da API ile ekleyin. Webhook paketinize bağlıdır; [güncel tabloya](https://api.ugilabs.com/docs/?lang=tr#webhooks) bakın.
+Tekrar tekrar sormak yerine biz size haber verelim. [Panelde](https://api.ugilabs.com/panel/webhooks) bir adres girin, takip edilecek oyuncuları oradan ya da API ile ekleyin. Webhook **Premium** pakette var; güncel oyuncu sınırı ve kontrol sıklığı [dokümantasyonda](https://api.ugilabs.com/docs/?lang=tr#webhooks).
 
 | Olay | Ne zaman gelir? |
 | --- | --- |
@@ -281,7 +297,7 @@ Tekrar tekrar sormak yerine biz size haber verelim. [Panelde](https://api.ugilab
 
 Gelen bildirimi güvenle işlemek için:
 
-1. **Doğrulayın:** `verifyWebhook` (JavaScript) veya `verify_webhook` (Python). Yeniden kodlanmış JSON'u değil, ham gövdeyi verin.
+1. **Doğrulayın:** `WebhookReceiver` (JavaScript ve Python) veya `WebhookReceiver::fromRequest` (PHP) bunu yapar. Kendiniz yazıyorsanız yeniden kodlanmış JSON'u değil, ham gövdeyi kullanın.
 2. **5 saniye içinde `2xx` dönün,** uzun işleri sonra yapın.
 3. **Tekrarları atlayın.** Yeniden denemelerde `X-UGI-Delivery` aynı kalır.
 

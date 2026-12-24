@@ -1,18 +1,22 @@
 """Offline tests: python -m pytest python/tests   (or: python python/tests/test_ugiapi.py)
 Live smoke test: UGIAPI_KEY=your_key python python/tests/test_ugiapi.py --live
 """
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import requests  # noqa: E402
 
-from ugiapi import UgiApi, UgiApiError, parse_ratelimit_header, verify_webhook  # noqa: E402
+from ugiapi import (AsyncUgiApi, UgiApi, UgiApiError, WebhookReceiver, parse_player, parse_ratelimit_header,  # noqa: E402
+                    rank_embed, verify_webhook)  # noqa: E402
 
 
 class FakeSession:
@@ -141,6 +145,159 @@ def test_webhook():
     assert verify_webhook(secret, body.decode(), sig, str(ts))
     assert not verify_webhook(secret, body + b" ", sig, ts)
     assert not verify_webhook(secret, body, sig, ts - 3600)
+
+
+PUUID = "6f1d2c3b-0000-4000-8000-000000000001"
+
+
+def test_player_shortcut():
+    ok = (200, {"status": 200, "data": {}}, {})
+    s = FakeSession([ok, (200, {"status": 200, "data": {"puuid": PUUID, "name": "New", "tag": "EUW"}}, {}), ok, ok])
+    api = UgiApi("K", session=s)
+    p = api.player("eu", "Some Name#0001")
+    p.rank()
+    assert p.resolve().name == "New"
+    p.stats(mode="competitive")
+    api.player("na", PUUID).rank_history(size=3)
+    base = "https://api.ugilabs.com/v1/"
+    assert [c[0] for c in s.calls] == [base + "rank/eu/Some%20Name/0001", base + "account/Some%20Name/0001",
+                                       base + "by-puuid/stats/eu/" + PUUID, base + "by-puuid/rank-history/na/" + PUUID]
+    for bad in ("NoTag", "#x", "x#", "", None):
+        try:
+            parse_player(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+
+
+class LimitedSession:
+    """Six requests per window, like the real API."""
+
+    def __init__(self, limit=6, window=1.5):
+        self.limit, self.window, self.lock = limit, window, threading.Lock()
+        self.used = self.active = self.peak = self.refused = self.sent = 0
+        self.reset = time.monotonic() + window
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        with self.lock:
+            self.sent += 1
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            if time.monotonic() >= self.reset:
+                self.used, self.reset = 0, time.monotonic() + self.window
+            over = self.used >= self.limit
+            self.used += not over
+            self.refused += over
+            t = max(1, int(self.reset - time.monotonic() + 0.999))
+            left = self.limit - self.used
+        time.sleep(0.01)
+        with self.lock:
+            self.active -= 1
+        r = requests.Response()
+        r.status_code = 429 if over else 200
+        r._content = b'{"status":429,"code":"rate_limited"}' if over else b'{"status":200,"data":1}'
+        r.headers.update({"RateLimit": f'"minute";r={left};t={t}', **({"Retry-After": str(t)} if over else {})})
+        return r
+
+
+def test_paces_threads():
+    s = LimitedSession()
+    api = UgiApi("K", session=s, concurrency=3)
+    with ThreadPoolExecutor(10) as pool:
+        assert [r.data for r in pool.map(lambda _: api.get_version(), range(10))] == [1] * 10
+    assert (s.refused, s.sent, s.peak) == (0, 10, 3)
+
+
+def test_async_client():
+    s = LimitedSession(limit=100)
+
+    async def main():
+        ticks = 0
+
+        async def tick():
+            nonlocal ticks
+            while True:
+                ticks += 1
+                await asyncio.sleep(0.001)
+
+        t = asyncio.ensure_future(tick())
+        async with AsyncUgiApi("K", session=s, concurrency=2) as api:
+            res = await asyncio.gather(*(api.get_version() for _ in range(6)))
+            assert (await api.player("eu", "A#B").rank()).data == 1
+        t.cancel()
+        assert [r.data for r in res] == [1] * 6 and ticks > 5
+
+        page = lambda n: (200, {"status": 200, "data": {"pagination": {"next_start": n}}}, {})  # noqa: E731
+        async with AsyncUgiApi("K", session=FakeSession([page(5), page(None), (404, {"code": "player_not_found"}, {})])) as api:
+            assert len([p async for p in api.player("eu", "A#B").iter_match_pages()]) == 2
+            try:
+                await api.get_rank("eu", "x", "y")
+                raise AssertionError("expected error")
+            except UgiApiError as e:
+                assert e.code == "player_not_found"
+
+    asyncio.run(main())
+
+
+def test_cache():
+    s = FakeSession([
+        (200, {"status": 200, "data": {"n": 1}}, {"ETag": '"a"', "X-Cache-TTL": "0"}),
+        (304, None, {"ETag": '"a"', "X-Cache-TTL": "60"}),
+        (200, {"status": 200, "data": {"n": 9}}, {}),
+    ])
+    api = UgiApi("K", session=s, cache=True)
+    api.get_version().data["n"] = "changed by the caller"
+    assert api.get_version().data == {"n": 1}
+    assert s.calls[1][2]["If-None-Match"] == '"a"'
+    res = api.get_version()
+    assert res.data == {"n": 1} and res.meta.local and len(s.calls) == 2
+    api.clear_cache()
+    assert api.get_version().data == {"n": 9}
+
+
+def test_cache_skips_force_and_webhooks():
+    s = FakeSession([(200, {"status": 200, "data": {}}, {"X-Cache-TTL": "60"})] * 5)
+    api = UgiApi("K", session=s, cache=10)
+    for _ in range(2):
+        api.get_rank("eu", "a", "b")
+        api.get_rank("eu", "a", "b", force=True)
+        api.get_webhook_players()
+    assert len(s.calls) == 5
+
+
+def test_rank_embed():
+    rank = {"name": "A_b", "tag": "T", "peak": {"tier_patched": "Immortal 1"}, "current_data": {
+        "currenttier": 21, "currenttierpatched": "Ascendant 1", "ranking_in_tier": 47, "wins": 31, "games": 58,
+        "tier_details": {"icon": "https://x/i.png"}}}
+    e = rank_embed(rank, {"history": [{"ranked_rating_earned": 20}, {"ranked_rating_earned": -15}, {"ranked_rating_earned": None}]})
+    assert e["title"] == "A\\_b#T" and e["description"] == "**Ascendant 1** · 47 RR" and e["color"] == 0x34B27B
+    assert e["fields"][2]["value"] == "+20  -15" and e["thumbnail"]["url"] == "https://x/i.png"
+    u = rank_embed({"name": None, "tag": None, "peak": None, "current_data": {"currenttier": 0, "currenttierpatched": "Unranked"}}, locale="tr")
+    assert u["description"] == "**Unranked**" and u["fields"][1]["value"] == "0 galibiyet / 0 maç"
+
+
+def test_webhook_receiver():
+    hooks, got = WebhookReceiver("whsec_test"), []
+
+    @hooks.on("match.new")
+    def broken(event):
+        raise RuntimeError("boom")
+
+    @hooks.on("*")
+    def every(event):
+        got.append(event["delivery_id"])
+
+    def make(i, key="whsec_test"):
+        body, ts = json.dumps({"event": "match.new", "delivery_id": i}).encode(), str(int(time.time()))
+        sig = hmac.new(key.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+        return body, {"X-UGI-Signature": "sha256=" + sig, "x-ugi-timestamp": ts}
+
+    import logging
+    logging.getLogger("ugiapi").disabled = True
+    assert hooks.handle(*make("1"), background=False) == 200
+    assert hooks.handle(*make("1"), background=False) == 200
+    assert hooks.handle(*make("2", "wrong"), background=False) == 401
+    assert got == ["1"]
 
 
 def live():

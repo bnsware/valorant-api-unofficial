@@ -1,8 +1,8 @@
-// ugiapi: official JavaScript client for ugiAPI (https://api.ugilabs.com).
+// ugiapi: JavaScript client for ugiAPI, an unofficial Valorant API (https://api.ugilabs.com).
 // Zero dependencies. Works in Node.js 18+, Deno, Bun and modern browsers.
 
 const DEFAULT_BASE_URL = 'https://api.ugilabs.com';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const RETRYABLE_CODES = new Set(['rate_limited', 'upstream_rate_limited', 'upstream_budget_exceeded', 'service_unavailable', 'maintenance']);
 
 export const REGIONS = Object.freeze(['eu', 'na', 'ap', 'kr', 'br', 'latam']);
@@ -29,7 +29,12 @@ export class UgiApiError extends Error {
 }
 
 const num = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) return reject(signal.reason);
+  const stop = () => { clearTimeout(timer); reject(signal.reason); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  signal?.addEventListener('abort', stop, { once: true });
+});
 
 /** Parses an IETF RateLimit / RateLimit-Policy header into { name: { q, w, r, t } }. */
 export function parseRateLimitHeader(value) {
@@ -68,6 +73,7 @@ function readMeta(res) {
     policy: parseRateLimitHeader(h('ratelimit-policy')),
     windows: parseRateLimitHeader(h('ratelimit')),
     deprecation: h('deprecation'),
+    local: false,
   };
 }
 
@@ -83,6 +89,72 @@ function need(value, name) {
 }
 
 const enc = encodeURIComponent;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** "Name#Tag" -> { name, tag }; a PUUID -> { puuid }. */
+export function parsePlayer(value) {
+  if (value && typeof value === 'object') {
+    if (value.puuid) return { puuid: value.puuid };
+    if (value.name && value.tag) return { name: value.name, tag: value.tag };
+  } else {
+    const text = String(value ?? '').trim();
+    if (UUID.test(text)) return { puuid: text };
+    const at = text.lastIndexOf('#');
+    if (at > 0 && at < text.length - 1) return { name: text.slice(0, at).trim(), tag: text.slice(at + 1).trim() };
+  }
+  throw new TypeError('Pass a player as "Name#Tag", a PUUID, { name, tag } or { puuid }.');
+}
+
+/** Resolves with `promise`, or rejects as soon as `signal` aborts. */
+function orAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+/** Limits parallel requests and pauses when the per-minute limit is used up. */
+class Pacer {
+  constructor(concurrency, maxWaitMs) {
+    this.concurrency = Math.max(1, concurrency);
+    this.maxWaitMs = maxWaitMs;
+    this.active = 0;
+    this.waiting = [];
+    this.window = null; // { remaining, resetAt }
+  }
+
+  async acquire(signal) {
+    for (;;) {
+      if (signal?.aborted) throw signal.reason;
+      const left = this.window ? this.window.resetAt - Date.now() : 0;
+      if (left <= 0) this.window = null;
+      // A reset further away than we may wait: send it and let the API decide.
+      const free = !this.window || left > this.maxWaitMs || this.window.remaining - this.active > 0;
+      if (this.active < this.concurrency && free) {
+        this.active++;
+        return;
+      }
+      await (this.active > 0 ? orAbort(new Promise((r) => this.waiting.push(r)), signal) : sleep(left + 50, signal));
+    }
+  }
+
+  release() {
+    this.active--;
+    for (const wake of this.waiting.splice(0)) wake();
+  }
+
+  /** Learns the state of the minute window from a response. */
+  learn(remaining, seconds) {
+    if (remaining === null || remaining === undefined || !(seconds > 0)) return;
+    const resetAt = Date.now() + seconds * 1000;
+    // Responses can arrive out of order: within one window only the lowest value counts.
+    const same = this.window && Math.abs(this.window.resetAt - resetAt) < 3000;
+    this.window = { remaining: same ? Math.min(this.window.remaining, remaining) : remaining, resetAt };
+  }
+}
 
 export class UgiApi {
   /**
@@ -91,11 +163,15 @@ export class UgiApi {
    * @param {string} [options.baseUrl]   Defaults to https://api.ugilabs.com
    * @param {number} [options.retries]   Automatic retries on 429/503 with Retry-After (default 2)
    * @param {number} [options.maxRetryWait] Longest Retry-After (seconds) we are willing to wait (default 60)
+   * @param {number} [options.concurrency] Requests sent at the same time (default 5); the rest wait in line
+   * @param {boolean} [options.pace]     Pause when the per-minute limit is used up (default: on unless retries is 0)
+   * @param {boolean|{ ttl?: number, maxEntries?: number }} [options.cache] Keep answers in memory (default off).
+   *   `ttl` (seconds, default 30) is used when the API does not say how long the data stays fresh.
    * @param {number} [options.timeout]   Request timeout in ms (default 15000)
    * @param {string} [options.userAgent] Extra User-Agent (Node only; browsers ignore it)
    * @param {typeof fetch} [options.fetch] Custom fetch implementation
    */
-  constructor({ apiKey, baseUrl = DEFAULT_BASE_URL, retries = 2, maxRetryWait = 60, timeout = 15000, userAgent, fetch: fetchImpl } = {}) {
+  constructor({ apiKey, baseUrl = DEFAULT_BASE_URL, retries = 2, maxRetryWait = 60, timeout = 15000, concurrency = 5, pace = retries > 0, cache = false, userAgent, fetch: fetchImpl } = {}) {
     this.apiKey = apiKey || null;
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.retries = retries;
@@ -103,6 +179,8 @@ export class UgiApi {
     this.timeout = timeout;
     this.userAgent = userAgent ? `${userAgent} ugiapi-js/${VERSION}` : `ugiapi-js/${VERSION}`;
     this._fetch = fetchImpl || globalThis.fetch?.bind(globalThis);
+    this._pacer = new Pacer(concurrency, pace ? maxRetryWait * 1000 : -1);
+    this._cache = cache ? { ttl: 30, maxEntries: 500, ...(cache === true ? {} : cache), entries: new Map(), pending: new Map() } : null;
     if (!this._fetch) throw new Error('No fetch implementation found. Use Node.js 18+ or pass { fetch }.');
   }
 
@@ -113,7 +191,43 @@ export class UgiApi {
    * @param {{ etag?: string, signal?: AbortSignal, method?: string, body?: object, raw?: boolean }} [opts]
    *   `body` is sent as JSON; `raw` returns the response as a Uint8Array (images).
    */
-  async request(path, query = {}, { etag, signal, method = 'GET', body: payload, raw = false } = {}) {
+  async request(path, query = {}, options = {}) {
+    const cache = this._cache;
+    const { etag, signal, method = 'GET' } = options;
+    if (!cache || method !== 'GET' || etag || query.force || path.startsWith('/v1/webhook')) return this._send(path, query, options);
+
+    const key = `${path}?${JSON.stringify(Object.entries(query).filter(([, v]) => v !== undefined).sort())}`;
+    const entry = cache.entries.get(key);
+    if (entry && entry.freshUntil > Date.now()) return { data: structuredClone(entry.data), meta: { ...entry.meta, local: true } };
+
+    // The same question asked twice at once is sent once.
+    const load = async () => {
+      let { data, meta } = await this._send(path, query, { ...options, etag: entry?.etag });
+      if (meta.notModified && entry) data = entry.data;
+      cache.entries.delete(key);
+      cache.entries.set(key, { data, meta, etag: meta.etag ?? entry?.etag, freshUntil: Date.now() + (meta.cacheTtl ?? cache.ttl) * 1000 });
+      if (cache.entries.size > cache.maxEntries) cache.entries.delete(cache.entries.keys().next().value);
+      return { data, meta };
+    };
+    let job = signal ? null : cache.pending.get(key);
+    if (!job) {
+      job = load();
+      if (!signal) {
+        cache.pending.set(key, job);
+        const done = () => cache.pending.delete(key);
+        job.then(done, done);
+      }
+    }
+    const { data, meta } = await job;
+    return { data: structuredClone(data), meta };
+  }
+
+  /** Forgets everything kept in memory. */
+  clearCache() {
+    this._cache?.entries.clear();
+  }
+
+  async _send(path, query = {}, { etag, signal, method = 'GET', body: payload, raw = false } = {}) {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== '' && v !== false) url.searchParams.set(k, String(v));
@@ -125,22 +239,27 @@ export class UgiApi {
     if (typeof window === 'undefined') headers['User-Agent'] = this.userAgent;
 
     for (let attempt = 0; ; attempt++) {
+      await this._pacer.acquire(signal);
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(new Error(`Request timed out after ${this.timeout} ms`)), this.timeout);
       const onAbort = () => ctrl.abort(signal.reason);
       signal?.addEventListener('abort', onAbort, { once: true });
-      let res;
+      let res, bytes, text;
       try {
         res = await this._fetch(url, { method, headers, body: payload === undefined ? undefined : JSON.stringify(payload), signal: ctrl.signal });
+        if (raw && res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+        else if (res.status !== 304) text = await res.text();
+        const minute = readMeta(res).windows.minute;
+        this._pacer.learn(minute?.r, minute?.t);
       } finally {
+        this._pacer.release();
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
       }
       const meta = readMeta(res);
       if (res.status === 304) return { data: null, meta };
-      if (raw && res.ok) return { data: new Uint8Array(await res.arrayBuffer()), meta };
+      if (bytes) return { data: bytes, meta };
 
-      const text = await res.text();
       let body = null;
       try { body = text ? JSON.parse(text) : null; } catch { body = null; }
 
@@ -155,12 +274,19 @@ export class UgiApi {
         meta,
       });
       const wait = meta.retryAfter ?? (res.status === 503 ? 5 : null);
+      if (err.code === 'rate_limited') this._pacer.learn(0, wait);
       if (attempt < this.retries && RETRYABLE_CODES.has(err.code) && wait !== null && wait <= this.maxRetryWait) {
-        await sleep(Math.max(1, wait) * 1000);
+        await sleep(Math.max(1, wait) * 1000, signal);
         continue;
       }
       throw err;
     }
+  }
+
+  // ---------------------------------------------------------------- Player shortcut
+  /** Everything about one player: `api.player('eu', 'Name#Tag').rank()`. Also takes a PUUID. */
+  player(region, player) {
+    return new Player(this, need(region, 'region'), parsePlayer(player));
   }
 
   // ---------------------------------------------------------------- Account
@@ -282,6 +408,73 @@ export class UgiApi {
   }
 }
 
+/** One player. Create it with `api.player(region, 'Name#Tag')`. */
+export class Player {
+  constructor(api, region, ref) {
+    this.api = api;
+    this.region = region;
+    this.name = ref.name ?? null;
+    this.tag = ref.tag ?? null;
+    this.puuid = ref.puuid ?? null;
+  }
+
+  _params(options) {
+    const who = this.puuid ? { puuid: this.puuid, name: undefined, tag: undefined } : { name: this.name, tag: this.tag };
+    return { ...options, region: this.region, ...who };
+  }
+
+  /** Looks the PUUID up once; later calls use it, so they keep working after a name change. */
+  async resolve() {
+    const { data } = await this.account({ enrich: false });
+    this.puuid = data.puuid;
+    this.name = data.name ?? this.name;
+    this.tag = data.tag ?? this.tag;
+    return this;
+  }
+
+  account(options) { return this.api.getAccount(this._params(options)); }
+  rank(options) { return this.api.getRank(this._params(options)); }
+  rankHistory(options) { return this.api.getRankHistory(this._params(options)); }
+  matches(options) { return this.api.getMatches(this._params(options)); }
+  matchPages(options) { return this.api.matchPages(this._params(options)); }
+  storedMatches(options) { return this.api.getStoredMatches(this._params(options)); }
+  storedRankHistory(options) { return this.api.getStoredRankHistory(this._params(options)); }
+  stats(options) { return this.api.getStats(this._params(options)); }
+}
+
+// ---------------------------------------------------------------- Discord
+// Iron, Bronze, Silver, Gold, Platinum, Diamond, Ascendant, Immortal, Radiant
+const TIER_COLORS = [0x6b6e73, 0xa5744a, 0xb9c2c7, 0xe3b341, 0x3fa6b5, 0xb48cf5, 0x34b27b, 0xc8385a, 0xffefa0];
+const CARD_TEXT = {
+  en: { peak: 'Peak', act: 'This act', last: 'Last games', record: (w, g) => `${w} wins / ${g} games` },
+  tr: { peak: 'En yüksek', act: 'Bu act', last: 'Son maçlar', record: (w, g) => `${w} galibiyet / ${g} maç` },
+};
+
+/**
+ * Turns rank data into a Discord embed: `interaction.reply({ embeds: [rankEmbed(rank, { history })] })`.
+ * @param {object} rank      `data` of getRank()
+ * @param {object} [options]
+ * @param {object} [options.history] `data` of getRankHistory(), adds the last RR changes
+ * @param {'en'|'tr'} [options.locale]
+ */
+export function rankEmbed(rank, { history, locale = 'en' } = {}) {
+  const text = CARD_TEXT[locale] ?? CARD_TEXT.en;
+  const now = rank.current_data;
+  const embed = {
+    title: `${rank.name ?? '?'}#${rank.tag ?? '?'}`.replace(/[\\*_~`|]/g, '\\$&'),
+    description: `**${now.currenttierpatched}**` + (now.currenttier > 2 ? ` · ${now.ranking_in_tier ?? 0} RR` : ''),
+    color: TIER_COLORS[Math.floor(now.currenttier / 3) - 1] ?? TIER_COLORS[0],
+    fields: [
+      { name: text.peak, value: rank.peak?.tier_patched ?? '-', inline: true },
+      { name: text.act, value: text.record(now.wins ?? 0, now.games ?? 0), inline: true },
+    ],
+  };
+  const changes = (history?.history ?? []).map((h) => h.ranked_rating_earned).filter((v) => typeof v === 'number');
+  if (changes.length) embed.fields.push({ name: text.last, value: changes.map((v) => (v > 0 ? `+${v}` : `${v}`)).join('  '), inline: false });
+  if (now.tier_details?.icon) embed.thumbnail = { url: now.tier_details.icon };
+  return embed;
+}
+
 // ---------------------------------------------------------------- Webhooks
 function toBytes(body) {
   if (typeof body === 'string') return new TextEncoder().encode(body);
@@ -317,6 +510,103 @@ export async function verifyWebhook({ secret, body, signature, timestamp, tolera
   const mac = new Uint8Array(await subtle.sign('HMAC', key, msg));
   const expected = 'sha256=' + Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('');
   return timingSafeEqualHex(expected, String(signature).trim().toLowerCase());
+}
+
+/**
+ * Receives webhooks: checks the signature, drops repeats and calls your functions.
+ *
+ *   const hooks = new WebhookReceiver(process.env.UGIAPI_WEBHOOK_SECRET);
+ *   hooks.on('match.new', (event) => console.log(event.label, event.data.last_match));
+ *   http.createServer(hooks.node()).listen(3000);
+ */
+export class WebhookReceiver {
+  constructor(secret, { toleranceSeconds = 300, remember = 1000, maxBytes = 1_000_000 } = {}) {
+    if (!secret) throw new TypeError('WebhookReceiver needs your webhook secret.');
+    this._secret = secret;
+    this._tolerance = toleranceSeconds;
+    this._remember = remember;
+    this._maxBytes = maxBytes;
+    this._seen = new Set();
+    this._handlers = new Map();
+  }
+
+  /** `type`: "match.new", "rank.changed", "account.level_changed", "webhook.test", "*" (all) or "error". */
+  on(type, handler) {
+    this._handlers.set(type, [...(this._handlers.get(type) ?? []), handler]);
+    return this;
+  }
+
+  /** Checks one delivery without calling handlers. `event` is null when it must be ignored. */
+  async read({ body, headers }) {
+    const get = (name) => (typeof headers.get === 'function' ? headers.get(name) : headers[name]);
+    const valid = await verifyWebhook({
+      secret: this._secret, body, signature: get('x-ugi-signature'), timestamp: get('x-ugi-timestamp'), toleranceSeconds: this._tolerance,
+    });
+    if (!valid) return { status: 401, event: null, duplicate: false };
+    let event;
+    try { event = JSON.parse(new TextDecoder().decode(toBytes(body))); } catch { return { status: 400, event: null, duplicate: false }; }
+    // The id inside the signed body is used; the header itself is not signed.
+    const id = event?.delivery_id;
+    if (id && this._seen.has(id)) return { status: 200, event: null, duplicate: true };
+    if (id) {
+      this._seen.add(id);
+      if (this._seen.size > this._remember) this._seen.delete(this._seen.values().next().value);
+    }
+    return { status: 200, event, duplicate: false };
+  }
+
+  /** Calls the handlers of an event. A failing handler goes to "error" and does not stop the others. */
+  async emit(event) {
+    for (const handler of [...(this._handlers.get(event.event) ?? []), ...(this._handlers.get('*') ?? [])]) {
+      try {
+        await handler(event);
+      } catch (error) {
+        const listeners = this._handlers.get('error') ?? [];
+        if (!listeners.length) console.error('ugiapi webhook handler failed:', error);
+        for (const listener of listeners) {
+          try { await listener(error, event); } catch (e) { console.error('ugiapi webhook error handler failed:', e); }
+        }
+      }
+    }
+  }
+
+  /** Request listener for node:http and Express. Mount it before body parsers such as express.json(). */
+  node() {
+    return async (req, res) => {
+      const answer = (status) => { res.statusCode = status; res.end(); };
+      if (req.method !== 'POST') return answer(405);
+      try {
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > this._maxBytes) return answer(413);
+          chunks.push(chunk);
+        }
+        const body = new Uint8Array(size);
+        let at = 0;
+        for (const chunk of chunks) { body.set(chunk, at); at += chunk.length; }
+        const { status, event } = await this.read({ body, headers: req.headers });
+        answer(status); // answer first: the API waits 5 seconds at most
+        if (event) await this.emit(event);
+      } catch (error) {
+        console.error('ugiapi webhook failed:', error);
+        if (!res.writableEnded) answer(400);
+      }
+    };
+  }
+
+  /** Handler for the Fetch API (Deno, Bun, Hono, Next.js): Request in, Response out. Waits for your functions. */
+  fetch() {
+    return async (request) => {
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
+      const body = new Uint8Array(await request.arrayBuffer());
+      if (body.length > this._maxBytes) return new Response(null, { status: 413 });
+      const { status, event } = await this.read({ body, headers: request.headers });
+      if (event) await this.emit(event);
+      return new Response(null, { status });
+    };
+  }
 }
 
 export default UgiApi;

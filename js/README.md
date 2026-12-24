@@ -16,7 +16,7 @@ import { UgiApi, UgiApiError } from 'ugiapi';
 const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
 
 try {
-  const { data, meta } = await api.getRank({ region: 'eu', name: 'Name', tag: 'Tag' });
+  const { data, meta } = await api.player('eu', 'Name#Tag').rank();
   console.log(data.current_data.currenttierpatched, data.peak?.tier_patched);
   console.log('cache:', meta.cache, 'riot queries spent:', meta.upstreamCost);
 } catch (e) {
@@ -33,6 +33,9 @@ new UgiApi({
   retries: 2,               // automatic retries on 429/503 using Retry-After
   maxRetryWait: 60,         // never wait longer than this (seconds)
   timeout: 15000,           // ms per request
+  concurrency: 5,           // requests at the same time; the rest wait in line
+  pace: true,               // pause when the per-minute limit is used up
+  cache: false,             // true keeps answers in memory, see Cache
   userAgent: 'my-app/1.0',  // prepended to the User-Agent (Node only)
   fetch: customFetch,       // optional fetch implementation
 });
@@ -40,7 +43,45 @@ new UgiApi({
 
 > Do not ship your key to browsers. In a web app, call the API from your server.
 
-## Methods
+## One player
+
+`api.player(region, player)` takes `Name#Tag` or a PUUID and keeps it for you:
+
+```js
+const player = api.player('eu', 'Name#Tag');
+const { data: rank } = await player.rank();
+const { data: games } = await player.matches({ size: 5, mode: 'competitive' });
+```
+
+It has `account`, `rank`, `rankHistory`, `matches`, `matchPages`, `storedMatches`, `storedRankHistory` and `stats`. For several calls, start with `await player.resolve()`: it looks the PUUID up once and the later calls use it.
+
+## Many players
+
+Ask for as many as you like; the client sends five at a time and waits when the minute is used up:
+
+```js
+const ranks = await Promise.all(list.map((id) => api.player('eu', id).rank()));
+```
+
+## Cache
+
+```js
+const api = new UgiApi({ apiKey, cache: true });
+```
+
+Answers stay in memory as long as the API says they are fresh (`meta.local` is `true` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. `force`, webhook calls and your own `etag` skip the cache; `api.clearCache()` empties it.
+
+## Discord card
+
+```js
+import { rankEmbed } from 'ugiapi';
+
+const { data: rank } = await player.rank();
+const { data: history } = await player.rankHistory({ size: 5 });
+await interaction.reply({ embeds: [rankEmbed(rank, { history, locale: 'en' })] }); // or 'tr'
+```
+
+## All methods
 
 Every method takes one object and returns `Promise<{ data, meta }>`. Player methods accept either `{ name, tag }` or `{ puuid }`. All of them also accept `etag` and `signal` (AbortSignal).
 
@@ -70,6 +111,7 @@ Every method takes one object and returns `Promise<{ data, meta }>`. Player meth
 
 | Field | Meaning |
 | --- | --- |
+| `local` | `true` when the answer came from this client's memory |
 | `cache`, `age`, `cacheTtl` | `HIT`/`MISS`, age of the data, seconds still fresh for your plan |
 | `upstreamCost` | Riot queries this call spent (`0` = cache) |
 | `rateLimit`, `daily` | `{ limit, remaining, reset }` for your request limits |
@@ -125,14 +167,26 @@ await writeFile('crosshair.png', data);
 
 ## Webhooks
 
-Manage tracked players from code (your plan must include webhooks):
+Manage tracked players from code (Premium):
 
 ```js
 const { data: added } = await api.addWebhookPlayer({ region: 'eu', name: 'Name', tag: 'Tag', label: 'Main account' });
 await api.removeWebhookPlayer({ id: added.id });
 ```
 
-Check that a delivery really came from us:
+Receive them. The signature is checked, repeats are skipped and the answer is sent in time:
+
+```js
+import { WebhookReceiver } from 'ugiapi';
+
+const hooks = new WebhookReceiver(process.env.UGIAPI_WEBHOOK_SECRET);
+hooks.on('match.new', (event) => console.log(event.label, event.data.last_match));
+
+app.post('/ugi', hooks.node());   // Express: before express.json(). Also works with node:http
+// export default { fetch: hooks.fetch() }   for Deno, Bun and other fetch-style servers
+```
+
+Only need the check?
 
 ```js
 import { verifyWebhook } from 'ugiapi';

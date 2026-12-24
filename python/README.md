@@ -2,7 +2,7 @@
 
 The client for [ugiAPI](https://api.ugilabs.com), an unofficial Valorant API. One file, Python 3.8+, needs only `requests`.
 
-New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main README](../README.md) explains endpoints, limits and error codes.
+New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main README](https://github.com/bnsware/valorant-api-unofficial#readme) explains endpoints, limits and error codes.
 
 ## Install
 
@@ -10,7 +10,7 @@ New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main R
 pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
 ```
 
-Or just copy [`ugiapi.py`](ugiapi.py) into your project.
+Or just copy [`ugiapi.py`](https://github.com/bnsware/valorant-api-unofficial/blob/main/python/ugiapi.py) into your project.
 
 ```python
 from ugiapi import UgiApi, UgiApiError
@@ -18,7 +18,7 @@ from ugiapi import UgiApi, UgiApiError
 api = UgiApi("YOUR_API_KEY")
 
 try:
-    res = api.get_rank("eu", "Name", "Tag")
+    res = api.player("eu", "Name#Tag").rank()
     print(res.data["current_data"]["currenttierpatched"], (res.data["peak"] or {}).get("tier_patched"))
     print("cache:", res.meta.cache, "riot queries spent:", res.meta.upstream_cost)
 except UgiApiError as e:
@@ -37,11 +37,57 @@ UgiApi(
     max_retry_wait=60,        # never wait longer than this (seconds)
     timeout=15,               # seconds per request
     user_agent="my-app/1.0",  # prepended to the User-Agent
+    concurrency=5,            # requests at the same time; the rest wait in line
+    pace=True,                # pause when the per-minute limit is used up
+    cache=False,              # True keeps answers in memory, see Cache
     session=None,             # optional requests.Session
 )
 ```
 
-## Methods
+## One player
+
+`api.player(region, player)` takes `Name#Tag` or a PUUID and keeps it for you:
+
+```python
+player = api.player("eu", "Name#Tag")
+rank = player.rank().data
+games = player.matches(size=5, mode="competitive").data["matches"]
+```
+
+It has `account`, `rank`, `rank_history`, `matches`, `match_pages`, `stored_matches`, `stored_rank_history` and `stats`. For several calls, start with `player.resolve()`: it looks the PUUID up once and the later calls use it.
+
+## asyncio
+
+For discord.py, FastAPI and other async programs. Same methods, with `await`:
+
+```python
+from ugiapi import AsyncUgiApi
+
+async with AsyncUgiApi("YOUR_API_KEY") as api:
+    rank = (await api.player("eu", "Name#Tag").rank()).data
+    many = await asyncio.gather(*(api.player("eu", p).rank() for p in players))
+```
+
+Requests run in a small thread pool, so nothing extra has to be installed. Five are sent at a time and the client waits when the minute is used up.
+
+## Cache
+
+```python
+api = UgiApi("YOUR_API_KEY", cache=True)
+```
+
+Answers stay in memory as long as the API says they are fresh (`meta.local` is `True` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. `force`, webhook calls and your own `etag` skip the cache; `api.clear_cache()` empties it.
+
+## Discord card
+
+```python
+from ugiapi import rank_embed
+
+card = rank_embed(player.rank().data, history=player.rank_history(size=5).data, locale="en")  # or "tr"
+embed = discord.Embed.from_dict(card)
+```
+
+## All methods
 
 Every method returns a `Result` with `.data` and `.meta`. Player methods take `name, tag` or `puuid=...`. All of them accept `etag=...`.
 
@@ -67,7 +113,7 @@ Every method returns a `Result` with `.data` and `.meta`. Player methods take `n
 | `remove_webhook_player(id)` | `DELETE /v1/webhook/players/{id}` | |
 | `request(path, params)` | any | low-level escape hatch |
 
-`meta` fields: `cache`, `age`, `cache_ttl`, `upstream_cost`, `rate_limit`, `daily`, `upstream`, `upstream_daily` (each `Window(limit, remaining, reset)`), `policy`, `windows` (parsed IETF headers), `etag`, `not_modified`, `request_id`, `retry_after`, `deprecation`.
+`meta` fields: `local`, `cache`, `age`, `cache_ttl`, `upstream_cost`, `rate_limit`, `daily`, `upstream`, `upstream_daily` (each `Window(limit, remaining, reset)`), `policy`, `windows` (parsed IETF headers), `etag`, `not_modified`, `request_id`, `retry_after`, `deprecation`.
 
 ## Long-term stats
 
@@ -113,14 +159,30 @@ with open("crosshair.png", "wb") as f:
 
 ## Webhooks
 
-Manage tracked players from code (your plan must include webhooks):
+Manage tracked players from code (Premium):
 
 ```python
 added = api.add_webhook_player("eu", "Name", "Tag", label="Main account").data
 api.remove_webhook_player(added["id"])
 ```
 
-Check that a delivery really came from us:
+Receive them. The signature is checked, repeats are skipped and your functions run in the background, so the answer is sent in time:
+
+```python
+from ugiapi import WebhookReceiver
+
+hooks = WebhookReceiver(os.environ["UGIAPI_WEBHOOK_SECRET"])
+
+@hooks.on("match.new")
+def new_match(event):
+    print(event["label"], event["data"]["last_match"])
+
+@app.post("/ugi")          # Flask; any framework works
+def ugi():
+    return "", hooks.handle(request.get_data(), request.headers)
+```
+
+Only need the check?
 
 ```python
 from ugiapi import verify_webhook
@@ -128,7 +190,7 @@ from ugiapi import verify_webhook
 ok = verify_webhook(secret, raw_body, request.headers["X-UGI-Signature"], request.headers["X-UGI-Timestamp"])
 ```
 
-Full example: [`examples/webhook_flask.py`](examples/webhook_flask.py). Using asyncio (discord.py)? Wrap calls in `asyncio.to_thread(...)`, see [`examples/discord_bot.py`](examples/discord_bot.py).
+Full examples: [`webhook_flask.py`](https://github.com/bnsware/valorant-api-unofficial/blob/main/python/examples/webhook_flask.py), [`discord_bot.py`](https://github.com/bnsware/valorant-api-unofficial/blob/main/python/examples/discord_bot.py).
 
 ## Tests
 

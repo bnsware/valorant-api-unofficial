@@ -2088,7 +2088,7 @@
                     "Webhooks"
                 ],
                 "summary": "Track a player",
-                "description": "Send region with puuid, or region with name and tag. Advanced and Premium plans.",
+                "description": "Send region with puuid, or region with name and tag. Premium plan.",
                 "requestBody": {
                     "required": true,
                     "content": {

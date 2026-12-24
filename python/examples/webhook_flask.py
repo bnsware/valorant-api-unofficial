@@ -5,29 +5,27 @@ UGIAPI_WEBHOOK_SECRET=whsec_... flask --app webhook_flask run
 """
 import os
 
-from flask import Flask, abort, request
+from flask import Flask, request
 
-from ugiapi import verify_webhook
+from ugiapi import WebhookReceiver
 
 app = Flask(__name__)
-SECRET = os.environ["UGIAPI_WEBHOOK_SECRET"]
-seen = set()  # use a database in production
+# Checks the signature, answers in time and skips repeated deliveries.
+# Repeats are remembered in memory; with several workers, also check event["delivery_id"] in your database.
+hooks = WebhookReceiver(os.environ["UGIAPI_WEBHOOK_SECRET"])
+
+
+@hooks.on("match.new")
+def new_match(event):
+    m = event["data"]["last_match"]
+    print(f"{event['label']}: {'won' if m['won'] else 'lost'} {m['kills']}/{m['deaths']}/{m['assists']}")
+
+
+@hooks.on("rank.changed")
+def rank_changed(event):
+    print(event["label"], event["data"]["rank"]["tier_name"], event["data"]["rank"]["rr"], "RR")
 
 
 @app.post("/ugi")
 def ugi_webhook():
-    raw = request.get_data()  # RAW body: never re-encode the JSON before verifying
-    if not verify_webhook(SECRET, raw, request.headers.get("X-UGI-Signature"), request.headers.get("X-UGI-Timestamp")):
-        abort(401)
-    delivery = request.headers.get("X-UGI-Delivery")
-    if delivery in seen:  # retries reuse the same delivery id
-        return "", 200
-    seen.add(delivery)
-
-    event = request.get_json()
-    if event["event"] == "match.new":
-        m = event["data"]["last_match"]
-        print(f"{event['label']}: {'won' if m['won'] else 'lost'} {m['kills']}/{m['deaths']}/{m['assists']}")
-    else:
-        print(event["event"], event["changes"])
-    return "", 200  # answer within 5 seconds
+    return "", hooks.handle(request.get_data(), request.headers)

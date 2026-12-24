@@ -6,13 +6,14 @@
 
 <p align="center">
   Ranks, RR history, matches, agent stats and leaderboards as clean JSON.<br>
-  Free to start, with ready-made JavaScript and Python clients.
+  Free to start, with ready-made JavaScript, Python and PHP clients.
 </p>
 
 <p align="center">
   <a href="https://api.ugilabs.com/changelog"><img alt="API version 1.3.0" src="https://img.shields.io/badge/API-v1.3.0-FF4D64?style=flat-square"></a>
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
+  <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-141B2A?style=flat-square"></a>
 </p>
 
@@ -148,17 +149,17 @@ Every field is described in the [documentation](https://api.ugilabs.com/docs/) a
 
 ## Clients
 
-| | JavaScript / TypeScript | Python |
-| --- | --- | --- |
-| Needs | Node.js 18+, Deno or Bun | Python 3.8+, `requests` |
-| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` |
-| Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) |
+| | JavaScript / TypeScript | Python | PHP |
+| --- | --- | --- | --- |
+| Needs | Node.js 18+, Deno or Bun | Python 3.8+, `requests` | PHP 8.1+ with `curl` |
+| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` | copy [`ugiapi.php`](php/ugiapi.php) into your project |
+| Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
 ```js
 import { UgiApi } from 'ugiapi';
 
 const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data, meta } = await api.getRank({ region: 'eu', name: 'Name', tag: 'Tag' });
+const { data, meta } = await api.player('eu', 'Name#Tag').rank();
 
 console.log(data.current_data.currenttierpatched, data.current_data.ranking_in_tier, 'RR');
 console.log('requests left this minute:', meta.rateLimit.remaining);
@@ -169,31 +170,45 @@ import os
 from ugiapi import UgiApi
 
 api = UgiApi(os.environ["UGIAPI_KEY"])
-res = api.get_rank("eu", "Name", "Tag")
+res = api.player("eu", "Name#Tag").rank()
 
 print(res.data["current_data"]["currenttierpatched"], res.data["current_data"]["ranking_in_tier"], "RR")
 print("requests left this minute:", res.meta.rate_limit.remaining)
 ```
 
-Both clients cover every endpoint and:
+```php
+require 'ugiapi.php';
 
-- wait and retry on `429` and `503` when the API says how long, but not when a daily quota is used up
-- raise one error type with a stable `code`
-- give you limits, cache state and cost in `meta`
-- verify webhook signatures
+$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
+$res = $api->player('eu', 'Name#Tag')->rank();
+
+echo $res->data['current_data']['currenttierpatched'], ' ', $res->data['current_data']['ranking_in_tier'], " RR\n";
+echo 'requests left this minute: ', $res->meta->rateLimit['remaining'], "\n";
+```
+
+All three cover every endpoint and do the tedious parts for you:
+
+- **Limits:** they slow down when the minute is used up, and retry `429` and `503` when the API says how long to wait. A used-up daily quota is not retried.
+- **Cache:** switch it on and repeated questions are answered without a request. Older answers are checked with their ETag.
+- **Errors:** one error type with a stable `code`; limits, cache state and cost are in `meta`.
+- **Discord:** turn rank data into a finished embed with one call.
+- **Webhooks:** check the signature of a delivery. JavaScript and Python also skip repeats and call your function for each event.
+- **Python and asyncio:** `AsyncUgiApi` has the same methods with `await`, so a Discord bot never freezes.
 
 Another language? Generate a client from [`openapi.json`](openapi.json) with [OpenAPI Generator](https://openapi-generator.tech/), or import the file into Postman.
 
 ## Recipes
 
-| Example | JavaScript | Python |
-| --- | --- | --- |
-| Discord bot with a `/rank` command | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) |
-| Player overview in the terminal | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) |
-| Most played agents and maps, RR trend | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) |
-| Webhook receiver | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) |
+| Example | JavaScript | Python | PHP |
+| --- | --- | --- | --- |
+| Discord bot with a `/rank` command | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) | |
+| Player overview in the terminal | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) | |
+| Most played agents and maps, RR trend | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) | [agent_stats.php](php/examples/agent_stats.php) |
+| Webhook receiver | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) | [webhook.php](php/examples/webhook.php) |
+| Post a rank card to a Discord channel | |  | [discord_rank.php](php/examples/discord_rank.php) |
+| Small rank page with a cache | |  | [rank_page.php](php/examples/rank_page.php) |
 
-More, with previews and PHP versions: [api.ugilabs.com/examples](https://api.ugilabs.com/examples).
+More, with previews: [api.ugilabs.com/examples](https://api.ugilabs.com/examples).
 
 **Streaming?** You may not need code at all. The panel's [stream tools](https://api.ugilabs.com/panel/stream) give you a live rank box for OBS and a `!rank` command for Nightbot and StreamElements.
 
@@ -205,6 +220,7 @@ More, with previews and PHP versions: [api.ugilabs.com/examples](https://api.ugi
 | Matches per request | 5 | 10 | 20 |
 | Stored records per page | 20 | 50 | 100 |
 | Skip the cache with `?force=true` | – | – | ✓ |
+| [Webhooks](#webhooks) | – | – | ✓ |
 
 Three things are counted for each key:
 
@@ -212,7 +228,7 @@ Three things are counted for each key:
 2. **Requests per day**, reset at 00:00 UTC
 3. **Riot query budget**: spent only when we have to ask Riot for fresh data. Cached answers are free.
 
-Current numbers, data freshness and webhook availability for each plan are in the [live table](https://api.ugilabs.com/docs/#rate-limiting). They can change, so read them from the response headers instead of hard-coding them.
+Current numbers and data freshness for each plan are in the [live table](https://api.ugilabs.com/docs/#rate-limiting). They can change, so read them from the response headers instead of hard-coding them.
 
 ## Saving requests
 
@@ -253,7 +269,7 @@ Check `code` in your program. The `error` text is for people and may change.
 
 ## Webhooks
 
-Instead of asking again and again, let us call you. Set a URL in the [panel](https://api.ugilabs.com/panel/webhooks) and add the players to track there or through the API. Webhooks depend on your plan; see the [current table](https://api.ugilabs.com/docs/#webhooks).
+Instead of asking again and again, let us call you. Set a URL in the [panel](https://api.ugilabs.com/panel/webhooks) and add the players to track there or through the API. Webhooks are part of the **Premium** plan; the current player limit and check interval are in the [docs](https://api.ugilabs.com/docs/#webhooks).
 
 | Event | Sent when |
 | --- | --- |
@@ -281,7 +297,7 @@ Instead of asking again and again, let us call you. Set a URL in the [panel](htt
 
 Handling a delivery safely:
 
-1. **Verify it** with `verifyWebhook` (JavaScript) or `verify_webhook` (Python). Pass the raw body, not re-encoded JSON.
+1. **Verify it.** `WebhookReceiver` (JavaScript, Python) or `WebhookReceiver::fromRequest` (PHP) does it. If you write it yourself, use the raw body, not re-encoded JSON.
 2. **Answer `2xx` within 5 seconds**, then do the slow work.
 3. **Skip repeats.** Retries keep the same `X-UGI-Delivery` id.
 

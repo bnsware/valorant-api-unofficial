@@ -1,19 +1,19 @@
 """Player overview: rank, recent competitive games and long-term stats.
 
-UGIAPI_KEY=... python player_stats.py eu Name Tag
+UGIAPI_KEY=... python player_stats.py eu Name#Tag
 """
 import os
 import sys
 
 from ugiapi import UgiApi, UgiApiError
 
-if len(sys.argv) < 4:
-    sys.exit("Usage: python player_stats.py <region> <name> <tag>")
-region, name, tag = sys.argv[1:4]
-api = UgiApi(os.environ.get("UGIAPI_KEY"))
+if len(sys.argv) < 3 or "#" not in sys.argv[2]:
+    sys.exit("Usage: python player_stats.py <region> <Name#Tag>")
+region, riot_id = sys.argv[1:3]
+player = UgiApi(os.environ.get("UGIAPI_KEY")).player(region, riot_id)
 
 try:
-    rank = api.get_rank(region, name, tag).data
+    rank = player.rank().data
 except UgiApiError as e:
     sys.exit("Player not found." if e.code == "player_not_found" else str(e))
 
@@ -21,7 +21,7 @@ cur = rank["current_data"]
 peak = (rank.get("peak") or {}).get("tier_patched", "-")
 print(f"{rank['name']}#{rank['tag']}  {cur['currenttierpatched']} {cur['ranking_in_tier'] or 0} RR  (peak {peak})")
 
-res = api.get_matches(region, name, tag, size=5, mode="competitive")
+res = player.matches(size=5, mode="competitive")
 for m in res.data["matches"]:
     p = m["player"]
     if not p:
@@ -35,5 +35,5 @@ for m in res.data["matches"]:
     print(line)
 print(f"  (this call spent {res.meta.upstream_cost} Riot queries; {res.meta.upstream.remaining} left this minute)")
 
-t = api.get_stored_matches(region, name, tag, mode="competitive").data["summary"]
+t = player.stored_matches(mode="competitive").data["summary"]
 print(f"Stored competitive games: {t['matches']}  WR {t['win_pct']}%  K/D {t['kd']}  HS {t['headshot_pct']}%  ADR {t['adr']}")

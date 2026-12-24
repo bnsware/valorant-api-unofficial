@@ -2,7 +2,8 @@
 // Optional live smoke test: UGIAPI_KEY=your_key node js/test/test.mjs --live
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { UgiApi, UgiApiError, verifyWebhook, parseRateLimitHeader } from '../src/index.js';
+import { createServer } from 'node:http';
+import { UgiApi, UgiApiError, WebhookReceiver, parsePlayer, rankEmbed, verifyWebhook, parseRateLimitHeader } from '../src/index.js';
 
 let passed = 0;
 async function test(name, fn) {
@@ -140,6 +141,134 @@ await test('verifies webhook signatures', async () => {
   assert.equal(await verifyWebhook({ secret, body: body + ' ', signature: sig, timestamp: ts }), false);
   assert.equal(await verifyWebhook({ secret, body, signature: sig, timestamp: ts - 3600 }), false);
   assert.equal(await verifyWebhook({ secret, body: Buffer.from(body), signature: sig, timestamp: String(ts) }), true);
+});
+
+await test('player shortcut accepts Name#Tag and PUUID', async () => {
+  const calls = [];
+  const puuid = '6f1d2c3b-0000-4000-8000-000000000001';
+  const ok = (data = {}) => ({ body: { status: 200, data } });
+  const api = new UgiApi({ apiKey: 'K', fetch: mockFetch([ok(), ok({ puuid, name: 'New', tag: 'EUW' }), ok(), ok()], calls) });
+  const p = api.player('eu', 'Some Name#0001');
+  await p.rank();
+  await p.resolve();
+  await p.stats({ mode: 'competitive' });
+  await api.player('na', puuid).rankHistory({ size: 3 });
+  assert.equal(p.name, 'New');
+  assert.deepEqual(calls.map((c) => c.url.replace('https://api.ugilabs.com/v1', '')), [
+    '/rank/eu/Some%20Name/0001', '/account/Some%20Name/0001?region=eu&enrich=false',
+    `/by-puuid/stats/eu/${puuid}?mode=competitive`, `/by-puuid/rank-history/na/${puuid}?size=3`,
+  ]);
+  for (const bad of ['NoTag', '#x', 'x#', '', null, {}]) assert.throws(() => parsePlayer(bad), TypeError);
+});
+
+await test('sends a few requests at a time and waits when the minute is used up', async () => {
+  let active = 0, peak = 0, sent = 0, used = 0, refused = 0;
+  let resetAt = Date.now() + 1500;
+  const LIMIT = 6;
+  const api = new UgiApi({ apiKey: 'K', concurrency: 3, fetch: async () => {
+    sent++; active++; peak = Math.max(peak, active);
+    if (Date.now() >= resetAt) { used = 0; resetAt = Date.now() + 1500; }
+    const t = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+    const over = used >= LIMIT;
+    if (over) refused++; else used++;
+    const headers = { RateLimit: `"minute";r=${LIMIT - used};t=${t}`, ...(over ? { 'Retry-After': String(t) } : {}) };
+    await new Promise((r) => setTimeout(r, 10));
+    active--;
+    return over ? new Response(JSON.stringify({ status: 429, code: 'rate_limited' }), { status: 429, headers }) : new Response('{"status":200,"data":1}', { headers });
+  } });
+  const all = await Promise.all(Array.from({ length: 10 }, () => api.getVersion()));
+  assert.equal(all.length, 10);
+  assert.equal(refused, 0);
+  assert.equal(sent, 10);
+  assert.equal(peak, 3);
+});
+
+await test('a waiting request can be aborted', async () => {
+  const api = new UgiApi({ apiKey: 'K', fetch: async () => new Response('{"status":200,"data":1}', { headers: { RateLimit: '"minute";r=0;t=30' } }) });
+  await api.getVersion();
+  const t = Date.now();
+  await assert.rejects(api.getVersion({ signal: AbortSignal.timeout(50) }));
+  assert.ok(Date.now() - t < 2000);
+});
+
+await test('cache answers from memory, revalidates with ETag and merges equal requests', async () => {
+  const calls = [];
+  const api = new UgiApi({ apiKey: 'K', cache: true, fetch: mockFetch([
+    { body: { status: 200, data: { n: 1 } }, headers: { ETag: '"a"', 'X-Cache-TTL': '0' } },
+    { status: 304, headers: { ETag: '"a"', 'X-Cache-TTL': '60' } },
+    { body: { status: 200, data: { n: 9 } } },
+  ], calls) });
+  const [a, b] = await Promise.all([api.getVersion(), api.getVersion()]);
+  assert.equal(calls.length, 1);
+  a.data.n = 'changed by the caller';
+  assert.equal(b.data.n, 1);
+  const c = await api.getVersion();
+  assert.equal(calls[1].headers['If-None-Match'], '"a"');
+  assert.deepEqual(c.data, { n: 1 });
+  const d = await api.getVersion();
+  assert.equal(calls.length, 2);
+  assert.equal(d.meta.local, true);
+  api.clearCache();
+  assert.equal((await api.getVersion()).data.n, 9);
+});
+
+await test('cache never serves force or webhook calls and does not keep errors', async () => {
+  const calls = [];
+  const ok = { body: { status: 200, data: {} }, headers: { 'X-Cache-TTL': '60' } };
+  const api = new UgiApi({ apiKey: 'K', cache: true, fetch: mockFetch([{ status: 404, body: { code: 'player_not_found' } }, ok, ok, ok, ok, ok], calls) });
+  const p = { region: 'eu', name: 'a', tag: 'b' };
+  await assert.rejects(api.getRank(p));
+  await api.getRank(p);
+  await api.getRank({ ...p, force: true });
+  await api.getRank({ ...p, force: true });
+  await api.getWebhookPlayers();
+  await api.getWebhookPlayers();
+  assert.equal(calls.length, 6);
+});
+
+await test('rankEmbed builds a Discord embed', async () => {
+  const rank = { name: 'A_b', tag: 'T', peak: { tier_patched: 'Immortal 1' }, current_data: { currenttier: 21, currenttierpatched: 'Ascendant 1', ranking_in_tier: 47, wins: 31, games: 58, tier_details: { icon: 'https://x/i.png' } } };
+  const e = rankEmbed(rank, { history: { history: [{ ranked_rating_earned: 20 }, { ranked_rating_earned: -15 }, { ranked_rating_earned: null }] } });
+  assert.equal(e.title, 'A\\_b#T');
+  assert.equal(e.description, '**Ascendant 1** · 47 RR');
+  assert.equal(e.color, 0x34b27b);
+  assert.equal(e.fields[2].value, '+20  -15');
+  assert.equal(e.thumbnail.url, 'https://x/i.png');
+  const u = rankEmbed({ name: null, tag: null, peak: null, current_data: { currenttier: 0, currenttierpatched: 'Unranked' } }, { locale: 'tr' });
+  assert.equal(u.description, '**Unranked**');
+  assert.equal(u.fields[1].value, '0 galibiyet / 0 maç');
+});
+
+await test('WebhookReceiver verifies, drops repeats and calls handlers', async () => {
+  const secret = 'whsec_test';
+  const got = [];
+  const failed = [];
+  const hooks = new WebhookReceiver(secret, { maxBytes: 500 })
+    .on('match.new', (e) => got.push(e.delivery_id))
+    .on('match.new', () => { throw new Error('boom'); })
+    .on('*', (e) => got.push(`*${e.event}`))
+    .on('error', (e) => failed.push(e.message));
+  const make = (id, key = secret) => {
+    const body = JSON.stringify({ event: 'match.new', delivery_id: id });
+    const ts = String(Math.floor(Date.now() / 1000));
+    return { body, headers: { 'x-ugi-timestamp': ts, 'x-ugi-signature': 'sha256=' + createHmac('sha256', key).update(`${ts}.${body}`).digest('hex') } };
+  };
+  const server = createServer(hooks.node());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const post = (d) => fetch(url, { method: 'POST', ...d }).then((r) => r.status);
+  assert.equal(await post(make('1')), 200);
+  assert.equal(await post(make('1')), 200);
+  assert.equal(await post(make('2', 'wrong')), 401);
+  assert.equal(await post({ body: 'x'.repeat(600) }), 413);
+  assert.equal((await fetch(url)).status, 405);
+  server.closeAllConnections();
+  server.close();
+  assert.deepEqual(got, ['1', '*match.new']);
+  assert.deepEqual(failed, ['boom']);
+  const res = await hooks.fetch()(new Request('https://x/', { method: 'POST', ...make('3') }));
+  assert.equal(res.status, 200);
+  assert.equal(got.length, 4);
 });
 
 if (process.argv.includes('--live')) {

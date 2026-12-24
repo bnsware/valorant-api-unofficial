@@ -1,15 +1,15 @@
 """Most played agents and maps, plus the RR trend, from stored data (no Riot query cost by PUUID).
 
-UGIAPI_KEY=... python agent_stats.py eu Name Tag
+UGIAPI_KEY=... python agent_stats.py eu Name#Tag
 """
 import os
 import sys
 
 from ugiapi import UgiApi, UgiApiError
 
-if len(sys.argv) < 4:
-    sys.exit("Usage: python agent_stats.py <region> <name> <tag>")
-region, name, tag = sys.argv[1:4]
+if len(sys.argv) < 3 or "#" not in sys.argv[2]:
+    sys.exit("Usage: python agent_stats.py <region> <Name#Tag>")
+region, riot_id = sys.argv[1:3]
 api = UgiApi(os.environ.get("UGIAPI_KEY"))
 
 
@@ -19,18 +19,17 @@ def row(label, s):
 
 
 try:
-    # Look the Riot ID up once, then use the PUUID everywhere.
-    account = api.get_account(name, tag).data
-    puuid = account["puuid"]
-    stats = api.get_stats(region, puuid=puuid, mode="competitive").data
-    rr = api.get_stored_rank_history(region, puuid=puuid, size=20).data
+    # resolve() looks the Riot ID up once; every later call uses the PUUID.
+    player = api.player(region, riot_id).resolve()
+    stats = player.stats(mode="competitive").data
+    rr = player.stored_rank_history(size=20).data
 except UgiApiError as e:
     sys.exit("Player not found." if e.code == "player_not_found" else str(e))
 
 if not stats["summary"]["matches"]:
-    sys.exit("No stored competitive matches yet. Call get_matches() for this player first.")
+    sys.exit("No stored competitive matches yet. Call player.matches() first.")
 
-print(f"{account['name']}#{account['tag']}, {stats['summary']['matches']} stored competitive games")
+print(f"{player.name}#{player.tag}, {stats['summary']['matches']} stored competitive games")
 print("Agents")
 for s in stats["agents"][:5]:
     row(s["agent"]["name"] or "?", s)

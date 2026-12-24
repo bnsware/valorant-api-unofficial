@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ugiapi"
-version = "1.3.0"
-description = "Unofficial Valorant API client for ugiAPI: rank, RR history, match history, stored matches with stats, leaderboards and webhooks."
+version = "1.4.0"
+description = "Unofficial Valorant API client for ugiAPI: rank, RR history, match history, stored matches, agent stats, leaderboards and webhooks."
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
@@ -22,6 +22,7 @@ classifiers = [
 Homepage = "https://api.ugilabs.com"
 Documentation = "https://api.ugilabs.com/docs/"
 Source = "https://github.com/bnsware/valorant-api-unofficial"
+Issues = "https://github.com/bnsware/valorant-api-unofficial/issues"
 
 [tool.setuptools]
 py-modules = ["ugiapi"]

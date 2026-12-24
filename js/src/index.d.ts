@@ -1,4 +1,4 @@
-// Type definitions for ugiapi (ugiAPI v1.3.0)
+// Type definitions for ugiapi 1.4 (ugiAPI v1.3)
 
 export type Region = 'eu' | 'na' | 'ap' | 'kr' | 'br' | 'latam';
 export type Mode =
@@ -35,6 +35,8 @@ export interface Meta {
   /** IETF RateLimit: remaining (r) and seconds to reset (t) per window */
   windows: Record<string, RateLimitItem>;
   deprecation: string | null;
+  /** true when the answer came from this client's own memory and no request was sent */
+  local: boolean;
 }
 
 export interface Result<T> { data: T; meta: Meta }
@@ -65,6 +67,12 @@ export interface ClientOptions {
   retries?: number;
   maxRetryWait?: number;
   timeout?: number;
+  /** Requests sent at the same time (default 5) */
+  concurrency?: number;
+  /** Pause when the per-minute limit is used up (default: on unless retries is 0) */
+  pace?: boolean;
+  /** Keep answers in memory (default off) */
+  cache?: boolean | { ttl?: number; maxEntries?: number };
   userAgent?: string;
   fetch?: typeof fetch;
 }
@@ -364,6 +372,10 @@ export declare class UgiApi {
   constructor(options?: ClientOptions);
   request<T = unknown>(path: string, query?: Record<string, unknown>, options?: RequestOptions & { method?: string; body?: unknown; raw?: boolean }): Promise<Result<T>>;
 
+  /** `api.player('eu', 'Name#Tag').rank()`; also takes a PUUID */
+  player(region: Region, player: string | { name: string; tag: string } | { puuid: string }): Player;
+  clearCache(): void;
+
   getAccount(p: PlayerRef & { region?: Region; enrich?: boolean } & RequestOptions): Promise<Result<Account>>;
   getRank(p: PlayerRef & { region: Region; force?: boolean } & RequestOptions): Promise<Result<Rank>>;
   getRankHistory(p: PlayerRef & { region: Region; size?: number; force?: boolean } & RequestOptions): Promise<Result<RankHistory>>;
@@ -382,6 +394,66 @@ export declare class UgiApi {
   getWebhookPlayers(p?: { signal?: AbortSignal }): Promise<Result<{ count: number; limit: number; players: TrackedPlayer[] }>>;
   addWebhookPlayer(p: PlayerRef & { region: Region; label?: string; signal?: AbortSignal }): Promise<Result<TrackedPlayer>>;
   removeWebhookPlayer(p: { id: number; signal?: AbortSignal }): Promise<Result<{ id: number; removed: boolean }>>;
+}
+
+export declare class Player {
+  readonly region: Region;
+  name: string | null;
+  tag: string | null;
+  puuid: string | null;
+  /** Looks the PUUID up once; later calls use it */
+  resolve(): Promise<this>;
+  account(o?: { enrich?: boolean } & RequestOptions): Promise<Result<Account>>;
+  rank(o?: { force?: boolean } & RequestOptions): Promise<Result<Rank>>;
+  rankHistory(o?: { size?: number; force?: boolean } & RequestOptions): Promise<Result<RankHistory>>;
+  matches(o?: { size?: number; mode?: Mode; start?: number; force?: boolean } & RequestOptions): Promise<Result<MatchList>>;
+  matchPages(o?: { size?: number; mode?: Mode; start?: number; maxPages?: number }): AsyncGenerator<Result<MatchList>, void, unknown>;
+  storedMatches(o?: { mode?: Mode; map?: string; agent?: string; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredMatches>>;
+  storedRankHistory(o?: { season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredRankHistory>>;
+  stats(o?: { mode?: Mode; map?: string; agent?: string; season?: string } & RequestOptions): Promise<Result<PlayerStats>>;
+}
+
+export declare function parsePlayer(value: string | { name: string; tag: string } | { puuid: string }): { name: string; tag: string } | { puuid: string };
+
+export interface DiscordEmbed {
+  title: string;
+  description: string;
+  color: number;
+  fields: Array<{ name: string; value: string; inline: boolean }>;
+  thumbnail?: { url: string };
+}
+export declare function rankEmbed(rank: Rank, options?: { history?: RankHistory; locale?: 'en' | 'tr' }): DiscordEmbed;
+
+export type WebhookEventType = 'match.new' | 'rank.changed' | 'account.level_changed' | 'webhook.test';
+export interface WebhookEvent {
+  event: WebhookEventType;
+  delivery_id: string;
+  puuid: string | null;
+  region: string | null;
+  label: string | null;
+  changes: Partial<Record<'last_match' | 'account_level' | 'card' | 'title' | 'tier' | 'rr', { from: unknown; to: unknown }>>;
+  data: {
+    message?: string;
+    account?: { puuid: string; name: string | null; tag: string | null; account_level: number | null; card: string | null; title: string | null };
+    rank?: { tier: number | null; tier_name: string | null; rr: number | null };
+    last_match?: {
+      match_id: string; queue: string; started_at: string | null; map_id: string | null; agent_id: string | null;
+      won: boolean | null; kills: number | null; deaths: number | null; assists: number | null; score: number | null;
+    } | null;
+  };
+  sent_at: string;
+}
+
+export declare class WebhookReceiver {
+  constructor(secret: string, options?: { toleranceSeconds?: number; remember?: number; maxBytes?: number });
+  on(type: WebhookEventType | '*', handler: (event: WebhookEvent) => unknown): this;
+  on(type: 'error', handler: (error: unknown, event: WebhookEvent) => unknown): this;
+  read(p: { body: string | Uint8Array | ArrayBuffer; headers: Headers | Record<string, string | string[] | undefined> }): Promise<{ status: number; event: WebhookEvent | null; duplicate: boolean }>;
+  emit(event: WebhookEvent): Promise<void>;
+  /** Listener for node:http and Express (mount before body parsers) */
+  node(): (req: any, res: any) => Promise<void>;
+  /** Handler for the Fetch API */
+  fetch(): (request: Request) => Promise<Response>;
 }
 
 export declare function parseRateLimitHeader(value: string | null): Record<string, RateLimitItem>;

@@ -1,7 +1,7 @@
 {
   "name": "ugiapi",
-  "version": "1.3.0",
-  "description": "Unofficial Valorant API client for ugiAPI: rank, RR history, match history, stored matches with stats, leaderboards and webhooks. Zero dependencies.",
+  "version": "1.4.0",
+  "description": "Unofficial Valorant API client for ugiAPI: rank, RR history, match history, stored matches with stats, agent stats, leaderboards and webhooks. Zero dependencies.",
   "type": "module",
   "main": "./js/src/index.js",
   "types": "./js/src/index.d.ts",
@@ -41,6 +41,7 @@
     "type": "git",
     "url": "git+https://github.com/bnsware/valorant-api-unofficial.git"
   },
+  "sideEffects": false,
   "bugs": {
     "url": "https://github.com/bnsware/valorant-api-unofficial/issues"
   },

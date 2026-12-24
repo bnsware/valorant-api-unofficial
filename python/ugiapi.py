@@ -1,25 +1,35 @@
-"""ugiapi: official Python client for ugiAPI (https://api.ugilabs.com).
+"""ugiapi: Python client for ugiAPI, an unofficial Valorant API (https://api.ugilabs.com).
 
 Single file, one dependency (requests). Python 3.8+.
 
     from ugiapi import UgiApi
     api = UgiApi("YOUR_API_KEY")
-    rank = api.get_rank("eu", name="Name", tag="Tag")
+    rank = api.player("eu", "Name#Tag").rank()
     print(rank.data["current_data"]["currenttierpatched"], rank.meta.upstream_cost)
 """
 from __future__ import annotations
 
+import asyncio
+import copy
+import functools
 import hashlib
 import hmac
+import json as _json
+import logging
+import re
+import threading
 import time
-from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, Optional, Union
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
+from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 from urllib.parse import quote
 
 import requests
 
-__version__ = "1.3.0"
-__all__ = ["UgiApi", "UgiApiError", "Result", "Meta", "verify_webhook", "parse_ratelimit_header", "REGIONS", "MODES"]
+__version__ = "1.4.0"
+__all__ = ["UgiApi", "AsyncUgiApi", "Player", "AsyncPlayer", "UgiApiError", "Result", "Meta", "WebhookReceiver",
+           "rank_embed", "parse_player", "verify_webhook", "parse_ratelimit_header", "REGIONS", "MODES"]
 
 DEFAULT_BASE_URL = "https://api.ugilabs.com"
 REGIONS = ("eu", "na", "ap", "kr", "br", "latam")
@@ -82,6 +92,7 @@ class Meta:
     policy: Dict[str, Dict[str, Optional[float]]] = field(default_factory=dict)
     windows: Dict[str, Dict[str, Optional[float]]] = field(default_factory=dict)
     deprecation: Optional[str] = None
+    local: bool = False  # True when the answer came from this client's own memory
 
     @classmethod
     def from_response(cls, r: requests.Response) -> "Meta":
@@ -138,24 +149,140 @@ def _q(v: str) -> str:
     return quote(str(v), safe="")
 
 
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+
+
+def parse_player(value: str) -> Dict[str, str]:
+    """"Name#Tag" -> {"name", "tag"}; a PUUID -> {"puuid"}."""
+    text = str(value or "").strip()
+    if _UUID.fullmatch(text):
+        return {"puuid": text}
+    name, _, tag = text.rpartition("#")
+    if not name.strip() or not tag.strip():
+        raise ValueError('Pass a player as "Name#Tag" or a PUUID.')
+    return {"name": name.strip(), "tag": tag.strip()}
+
+
+class _Pacer:
+    """Limits parallel requests and pauses when the per-minute limit is used up."""
+
+    def __init__(self, concurrency: int, max_wait: float):
+        self.concurrency = max(1, concurrency)
+        self.max_wait = max_wait
+        self.active = 0
+        self.remaining: Optional[float] = None
+        self.reset_at = 0.0
+        self.cond = threading.Condition()
+
+    def acquire(self) -> None:
+        with self.cond:
+            while True:
+                left = self.reset_at - time.monotonic()
+                if left <= 0:
+                    self.remaining = None
+                # A reset further away than we may wait: send it and let the API decide.
+                free = self.remaining is None or left > self.max_wait or self.remaining - self.active > 0
+                if self.active < self.concurrency and free:
+                    self.active += 1
+                    return
+                self.cond.wait(None if self.active > 0 else left + 0.05)
+
+    def release(self) -> None:
+        with self.cond:
+            self.active -= 1
+            self.cond.notify_all()
+
+    def learn(self, remaining: Optional[float], seconds: Optional[float]) -> None:
+        if remaining is None or not seconds or seconds <= 0:
+            return
+        with self.cond:
+            reset_at = time.monotonic() + seconds
+            # Responses can arrive out of order: within one window only the lowest value counts.
+            if self.remaining is not None and abs(self.reset_at - reset_at) < 3:
+                remaining = min(self.remaining, remaining)
+            self.remaining, self.reset_at = remaining, reset_at
+
+
+class _Entry:
+    __slots__ = ("data", "meta", "etag", "fresh_until")
+
+    def __init__(self, data: Any, meta: "Meta", etag: Optional[str], fresh_until: float):
+        self.data, self.meta, self.etag, self.fresh_until = data, meta, etag, fresh_until
+
+
 class UgiApi:
+    """The client. Safe to share between threads.
+
+    retries         automatic retries on 429/503 using Retry-After
+    max_retry_wait  never wait longer than this (seconds)
+    concurrency     requests sent at the same time; other threads wait in line
+    pace            pause when the per-minute limit is used up (default: on unless retries is 0)
+    cache           True keeps answers in memory; a number also sets the seconds used when the API
+                    does not say how long the data stays fresh (default 30)
+    """
+
     def __init__(self, api_key: Optional[str] = None, base_url: str = DEFAULT_BASE_URL, retries: int = 2,
                  max_retry_wait: float = 60, timeout: float = 15, user_agent: Optional[str] = None,
-                 session: Optional[requests.Session] = None):
+                 session: Optional[requests.Session] = None, *, concurrency: int = 5,
+                 pace: Optional[bool] = None, cache: Union[bool, float] = False, cache_size: int = 500):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.retries = retries
         self.max_retry_wait = max_retry_wait
         self.timeout = timeout
-        self.session = session or requests.Session()
+        self._own_session = session
+        self._local = threading.local()
         ua = f"ugiapi-python/{__version__}"
         self.user_agent = f"{user_agent} {ua}" if user_agent else ua
+        self._pacer = _Pacer(concurrency, max_retry_wait if (retries > 0 if pace is None else pace) else -1)
+        self._cache: Optional[Dict[str, _Entry]] = {} if cache is not False else None
+        self._cache_ttl = 30.0 if isinstance(cache, bool) else float(cache)
+        self._cache_size = cache_size
+        self._cache_lock = threading.Lock()
+
+    @property
+    def session(self) -> requests.Session:
+        """Your session if you passed one, otherwise one per thread."""
+        if self._own_session is not None:
+            return self._own_session
+        if not hasattr(self._local, "session"):
+            self._local.session = requests.Session()
+        return self._local.session
+
+    @session.setter
+    def session(self, value: Optional[requests.Session]) -> None:
+        self._own_session = value
 
     # ------------------------------------------------------------ core
     def request(self, path: str, params: Optional[Dict[str, Any]] = None, etag: Optional[str] = None, *,
                 method: str = "GET", json: Optional[dict] = None, raw: bool = False) -> Result:
         """Low-level request. `json` is the request body; `raw=True` returns bytes (images)."""
         query = {k: v for k, v in (params or {}).items() if v is not None and v != "" and v is not False}
+        if self._cache is None or method != "GET" or etag or "force" in query or path.startswith("/v1/webhook"):
+            return self._send(path, query, etag, method, json, raw)
+
+        key = path + "?" + "&".join(f"{k}={_q(v)}" for k, v in sorted(query.items()))
+        with self._cache_lock:
+            entry = self._cache.get(key)
+        if entry and entry.fresh_until > time.monotonic():
+            return Result(copy.deepcopy(entry.data), replace(entry.meta, local=True))
+        res = self._send(path, query, entry.etag if entry else None, method, json, raw)
+        data = entry.data if entry and res.meta.not_modified else res.data
+        ttl = self._cache_ttl if res.meta.cache_ttl is None else res.meta.cache_ttl
+        with self._cache_lock:
+            self._cache.pop(key, None)
+            self._cache[key] = _Entry(data, res.meta, res.meta.etag or (entry.etag if entry else None), time.monotonic() + ttl)
+            if len(self._cache) > self._cache_size:
+                self._cache.pop(next(iter(self._cache)))
+        return Result(copy.deepcopy(data), res.meta)
+
+    def clear_cache(self) -> None:
+        """Forgets everything kept in memory."""
+        if self._cache is not None:
+            with self._cache_lock:
+                self._cache.clear()
+
+    def _send(self, path: str, query: Dict[str, Any], etag: Optional[str], method: str, json: Optional[dict], raw: bool) -> Result:
         headers = {"Accept": "*/*" if raw else "application/json", "User-Agent": self.user_agent}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -163,11 +290,17 @@ class UgiApi:
             headers["If-None-Match"] = etag
         attempt = 0
         while True:
-            if method == "GET":
-                r = self.session.get(self.base_url + path, params=query, headers=headers, timeout=self.timeout)
-            else:
-                r = self.session.request(method, self.base_url + path, params=query, json=json, headers=headers, timeout=self.timeout)
-            meta = Meta.from_response(r)
+            self._pacer.acquire()
+            try:
+                if method == "GET":
+                    r = self.session.get(self.base_url + path, params=query, headers=headers, timeout=self.timeout)
+                else:
+                    r = self.session.request(method, self.base_url + path, params=query, json=json, headers=headers, timeout=self.timeout)
+                meta = Meta.from_response(r)
+                minute = meta.windows.get("minute", {})
+                self._pacer.learn(minute.get("r"), minute.get("t"))
+            finally:
+                self._pacer.release()
             if r.status_code == 304:
                 return Result(None, meta)
             if raw and r.ok:
@@ -183,11 +316,18 @@ class UgiApi:
                               body.get("error") or r.text[:200], body.get("request_id") or meta.request_id,
                               body.get("details"), meta)
             wait = meta.retry_after if meta.retry_after is not None else (5 if r.status_code == 503 else None)
+            if err.code == "rate_limited":
+                self._pacer.learn(0, wait)
             if attempt < self.retries and err.code in _RETRYABLE and wait is not None and wait <= self.max_retry_wait:
                 attempt += 1
                 time.sleep(max(1, wait))
                 continue
             raise err
+
+    # ------------------------------------------------------------ player shortcut
+    def player(self, region: str, player: str) -> "Player":
+        """Everything about one player: api.player("eu", "Name#Tag").rank(). Also takes a PUUID."""
+        return Player(self, region, **parse_player(player))
 
     @staticmethod
     def _player(route: str, region: str, name: Optional[str], tag: Optional[str], puuid: Optional[str]) -> str:
@@ -309,6 +449,243 @@ class UgiApi:
     def remove_webhook_player(self, player_id: int) -> Result:
         """Stop tracking. The id comes from get_webhook_players()."""
         return self.request(f"/v1/webhook/players/{_q(player_id)}", method="DELETE")
+
+
+class Player:
+    """One player. Create it with api.player(region, "Name#Tag")."""
+
+    def __init__(self, api: UgiApi, region: str, name: Optional[str] = None, tag: Optional[str] = None,
+                 puuid: Optional[str] = None):
+        self.api = api
+        self.region = region
+        self.name = name
+        self.tag = tag
+        self.puuid = puuid
+
+    def _who(self) -> Dict[str, Any]:
+        return {"puuid": self.puuid} if self.puuid else {"name": self.name, "tag": self.tag}
+
+    def resolve(self) -> "Player":
+        """Looks the PUUID up once; later calls use it, so they keep working after a name change."""
+        data = self.account(enrich=False).data
+        self.puuid = data["puuid"]
+        self.name = data.get("name") or self.name
+        self.tag = data.get("tag") or self.tag
+        return self
+
+    def account(self, **options: Any) -> Result:
+        return self.api.get_account(region=self.region, **self._who(), **options)
+
+    def rank(self, **options: Any) -> Result:
+        return self.api.get_rank(self.region, **self._who(), **options)
+
+    def rank_history(self, **options: Any) -> Result:
+        return self.api.get_rank_history(self.region, **self._who(), **options)
+
+    def matches(self, **options: Any) -> Result:
+        return self.api.get_matches(self.region, **self._who(), **options)
+
+    def iter_match_pages(self, **options: Any) -> Iterator[Result]:
+        return self.api.iter_match_pages(self.region, **self._who(), **options)
+
+    def stored_matches(self, **options: Any) -> Result:
+        return self.api.get_stored_matches(self.region, **self._who(), **options)
+
+    def stored_rank_history(self, **options: Any) -> Result:
+        return self.api.get_stored_rank_history(self.region, **self._who(), **options)
+
+    def stats(self, **options: Any) -> Result:
+        return self.api.get_stats(self.region, **self._who(), **options)
+
+
+# ---------------------------------------------------------------- asyncio
+def _in_thread(name: str, source: Any) -> Callable[..., Any]:
+    @functools.wraps(getattr(source, name))
+    async def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return await self._run(functools.partial(getattr(self.sync, name), *args, **kwargs))
+    return call
+
+
+async def _pages(run: Callable[..., Any], pages: Iterator[Result]) -> AsyncIterator[Result]:
+    while True:
+        page = await run(functools.partial(next, pages, None))
+        if page is None:
+            return
+        yield page
+
+
+class AsyncUgiApi:
+    """The same client for asyncio (discord.py, FastAPI, aiohttp...). Takes the same options as UgiApi.
+
+        async with AsyncUgiApi("YOUR_API_KEY") as api:
+            rank = await api.player("eu", "Name#Tag").rank()
+
+    Requests run in a small thread pool, so your event loop never blocks and nothing extra has to be installed.
+    """
+
+    def __init__(self, api_key: Optional[str] = None, *args: Any, **options: Any):
+        self.sync = UgiApi(api_key, *args, **options)
+        self._pool = ThreadPoolExecutor(max_workers=self.sync._pacer.concurrency, thread_name_prefix="ugiapi")
+
+    async def _run(self, call: Callable[[], Any]) -> Any:
+        return await asyncio.get_running_loop().run_in_executor(self._pool, call)
+
+    def player(self, region: str, player: str) -> "AsyncPlayer":
+        return AsyncPlayer(self, self.sync.player(region, player))
+
+    def iter_match_pages(self, *args: Any, **options: Any) -> AsyncIterator[Result]:
+        return _pages(self._run, self.sync.iter_match_pages(*args, **options))
+
+    def clear_cache(self) -> None:
+        self.sync.clear_cache()
+
+    def close(self) -> None:
+        self._pool.shutdown(wait=False)
+
+    async def __aenter__(self) -> "AsyncUgiApi":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        self.close()
+
+
+for _name in [n for n in vars(UgiApi) if n.startswith(("get_", "add_", "remove_"))] + ["request"]:
+    setattr(AsyncUgiApi, _name, _in_thread(_name, UgiApi))
+
+
+class AsyncPlayer:
+    """One player for asyncio. Create it with api.player(region, "Name#Tag")."""
+
+    def __init__(self, api: AsyncUgiApi, player: Player):
+        self.api = api
+        self.sync = player
+        self._run = api._run
+
+    region = property(lambda self: self.sync.region)
+    name = property(lambda self: self.sync.name)
+    tag = property(lambda self: self.sync.tag)
+    puuid = property(lambda self: self.sync.puuid)
+
+    async def resolve(self) -> "AsyncPlayer":
+        """Looks the PUUID up once; later calls use it, so they keep working after a name change."""
+        await self._run(self.sync.resolve)
+        return self
+
+    def iter_match_pages(self, **options: Any) -> AsyncIterator[Result]:
+        return _pages(self._run, self.sync.iter_match_pages(**options))
+
+
+for _name in ("account", "rank", "rank_history", "matches", "stored_matches", "stored_rank_history", "stats"):
+    setattr(AsyncPlayer, _name, _in_thread(_name, Player))
+del _name
+
+
+# ---------------------------------------------------------------- Discord
+# Iron, Bronze, Silver, Gold, Platinum, Diamond, Ascendant, Immortal, Radiant
+_TIER_COLORS = (0x6B6E73, 0xA5744A, 0xB9C2C7, 0xE3B341, 0x3FA6B5, 0xB48CF5, 0x34B27B, 0xC8385A, 0xFFEFA0)
+_CARD_TEXT = {
+    "en": {"peak": "Peak", "act": "This act", "last": "Last games", "record": "{} wins / {} games"},
+    "tr": {"peak": "En yüksek", "act": "Bu act", "last": "Son maçlar", "record": "{} galibiyet / {} maç"},
+}
+
+
+def rank_embed(rank: dict, history: Optional[dict] = None, locale: str = "en") -> dict:
+    """Turns rank data into a Discord embed: discord.Embed.from_dict(rank_embed(rank.data, history.data))."""
+    text = _CARD_TEXT.get(locale, _CARD_TEXT["en"])
+    now = rank["current_data"]
+    tier = now.get("currenttier") or 0
+    title = f"{rank.get('name') or '?'}#{rank.get('tag') or '?'}"
+    embed = {
+        "title": re.sub(r"([\\*_~`|])", r"\\\1", title),
+        "description": f"**{now['currenttierpatched']}**" + (f" · {now.get('ranking_in_tier') or 0} RR" if tier > 2 else ""),
+        "color": _TIER_COLORS[min(max(tier // 3 - 1, 0), 8)],
+        "fields": [
+            {"name": text["peak"], "value": (rank.get("peak") or {}).get("tier_patched") or "-", "inline": True},
+            {"name": text["act"], "value": text["record"].format(now.get("wins") or 0, now.get("games") or 0), "inline": True},
+        ],
+    }
+    changes = [h.get("ranked_rating_earned") for h in (history or {}).get("history", [])]
+    changes = [f"{v:+d}" if v else "0" for v in changes if v is not None]
+    if changes:
+        embed["fields"].append({"name": text["last"], "value": "  ".join(changes), "inline": False})
+    icon = (now.get("tier_details") or {}).get("icon")
+    if icon:
+        embed["thumbnail"] = {"url": icon}
+    return embed
+
+
+# ---------------------------------------------------------------- Webhooks
+class WebhookReceiver:
+    """Receives webhooks: checks the signature, drops repeats and calls your functions.
+
+        hooks = WebhookReceiver(os.environ["UGIAPI_WEBHOOK_SECRET"])
+
+        @hooks.on("match.new")
+        def new_match(event):
+            print(event["label"], event["data"]["last_match"])
+
+        # in any web framework: status = hooks.handle(raw_body, headers)
+    """
+
+    def __init__(self, secret: str, tolerance_seconds: int = 300, remember: int = 1000):
+        if not secret:
+            raise ValueError("WebhookReceiver needs your webhook secret.")
+        self._secret = secret
+        self._tolerance = tolerance_seconds
+        self._remember = remember
+        self._seen: "OrderedDict[str, None]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._handlers: Dict[str, List[Callable[[dict], Any]]] = {}
+
+    def on(self, event_type: str) -> Callable[[Callable[[dict], Any]], Callable[[dict], Any]]:
+        """Decorator. "match.new", "rank.changed", "account.level_changed", "webhook.test" or "*" for all."""
+        def add(fn: Callable[[dict], Any]) -> Callable[[dict], Any]:
+            self._handlers.setdefault(event_type, []).append(fn)
+            return fn
+        return add
+
+    def read(self, body: Union[bytes, str], headers: Mapping[str, str]) -> Tuple[int, Optional[dict]]:
+        """Checks one delivery without calling functions: (status, event). event is None when it must be ignored."""
+        lower = {str(k).lower(): v for k, v in headers.items()}
+        if not verify_webhook(self._secret, body, lower.get("x-ugi-signature"), lower.get("x-ugi-timestamp"), self._tolerance):
+            return 401, None
+        try:
+            event = _json.loads(body)
+        except ValueError:
+            return 400, None
+        if not isinstance(event, dict):
+            return 400, None
+        # The id inside the signed body is used; the header itself is not signed.
+        delivery = event.get("delivery_id")
+        if delivery:
+            with self._lock:
+                if delivery in self._seen:
+                    return 200, None
+                self._seen[delivery] = None
+                if len(self._seen) > self._remember:
+                    self._seen.popitem(last=False)
+        return 200, event
+
+    def handle(self, body: Union[bytes, str], headers: Mapping[str, str], background: bool = True) -> int:
+        """Checks a delivery, calls your functions and returns the HTTP status to answer with.
+
+        Functions run in a background thread so the answer is sent in time; background=False waits for them.
+        """
+        status, event = self.read(body, headers)
+        if event is not None:
+            if background:
+                threading.Thread(target=self.emit, args=(event,), daemon=True).start()
+            else:
+                self.emit(event)
+        return status
+
+    def emit(self, event: dict) -> None:
+        """Calls the functions of an event. An error is logged and does not stop the others."""
+        for fn in self._handlers.get(event.get("event", ""), []) + self._handlers.get("*", []):
+            try:
+                fn(event)
+            except Exception:
+                logging.getLogger("ugiapi").exception("webhook function failed")
 
 
 def verify_webhook(secret: str, body: Union[bytes, str], signature: Optional[str], timestamp: Union[str, int, None],
