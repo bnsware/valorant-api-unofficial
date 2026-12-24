@@ -53,14 +53,59 @@ This repository holds the **open-source clients** for [ugiAPI](https://api.ugila
 
 **1. Create a key.** Sign in to the [developer panel](https://api.ugilabs.com/panel/) with Discord and create an API key. You can lock it to your server's IP addresses or your site's origins.
 
-**2. Send your first request.** Replace `Name` and `Tag` with a Riot ID (`Name#Tag`).
+**2. Install the client and ask for a rank.** Pick your language, put your key in the `UGIAPI_KEY` environment variable and replace `Name#Tag` with a Riot ID.
+
+**JavaScript / TypeScript** · [npm](https://www.npmjs.com/package/ugiapi)
+
+```bash
+npm install ugiapi
+```
+
+```js
+import { UgiApi } from 'ugiapi';
+
+const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
+const { data } = await api.player('eu', 'Name#Tag').rank();
+console.log(data.current_data.currenttierpatched);
+```
+
+**Python** · [PyPI](https://pypi.org/project/ugiapi/)
+
+```bash
+pip install ugiapi
+```
+
+```python
+import os
+from ugiapi import UgiApi
+
+api = UgiApi(os.environ["UGIAPI_KEY"])
+print(api.player("eu", "Name#Tag").rank().data["current_data"]["currenttierpatched"])
+```
+
+**PHP** · [Packagist](https://packagist.org/packages/bnsware/ugiapi)
+
+```bash
+composer require bnsware/ugiapi
+```
+
+```php
+require 'vendor/autoload.php';
+
+$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
+echo $api->player('eu', 'Name#Tag')->rank()->data['current_data']['currenttierpatched'];
+```
+
+The clients encode names, retry and respect your limits for you. More in [Clients](#clients).
+
+**Another language?** It is a plain HTTPS API, so any HTTP tool works:
 
 ```bash
 curl "https://api.ugilabs.com/v1/rank/eu/Name/Tag" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
-**3. Read the answer.** Successful responses put the result in `data`:
+**3. Read the answer.** Successful responses put the result in `data`, and the clients give you the same `data`:
 
 ```jsonc
 {

@@ -53,14 +53,59 @@ Bu repoda [ugiAPI](https://api.ugilabs.com)'nin **açık kaynak kütüphaneleri*
 
 **1. Anahtar oluşturun.** [Geliştirici paneline](https://api.ugilabs.com/panel/) Discord ile girip bir API anahtarı oluşturun. Anahtarı sunucunuzun IP adreslerine ya da sitenizin adresine kilitleyebilirsiniz.
 
-**2. İlk isteği gönderin.** `Isim` ve `Etiket` yerine bir Riot ID yazın (`Isim#Etiket`).
+**2. Kütüphaneyi kurup ilk rankı çekin.** Dilinizi seçin, anahtarınızı `UGIAPI_KEY` ortam değişkenine koyun ve `Isim#Etiket` yerine bir Riot ID yazın.
+
+**JavaScript / TypeScript** · [npm](https://www.npmjs.com/package/ugiapi)
+
+```bash
+npm install ugiapi
+```
+
+```js
+import { UgiApi } from 'ugiapi';
+
+const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
+const { data } = await api.player('eu', 'Isim#Etiket').rank();
+console.log(data.current_data.currenttierpatched);
+```
+
+**Python** · [PyPI](https://pypi.org/project/ugiapi/)
+
+```bash
+pip install ugiapi
+```
+
+```python
+import os
+from ugiapi import UgiApi
+
+api = UgiApi(os.environ["UGIAPI_KEY"])
+print(api.player("eu", "Isim#Etiket").rank().data["current_data"]["currenttierpatched"])
+```
+
+**PHP** · [Packagist](https://packagist.org/packages/bnsware/ugiapi)
+
+```bash
+composer require bnsware/ugiapi
+```
+
+```php
+require 'vendor/autoload.php';
+
+$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
+echo $api->player('eu', 'Isim#Etiket')->rank()->data['current_data']['currenttierpatched'];
+```
+
+Kütüphaneler isimleri kodlar, gerektiğinde yeniden dener ve limitlerinize uyar. Devamı [Kütüphaneler](#kütüphaneler) bölümünde.
+
+**Başka bir dil mi kullanıyorsunuz?** Bu düz bir HTTPS API'si, HTTP isteği atabilen her araçla çalışır:
 
 ```bash
 curl "https://api.ugilabs.com/v1/rank/eu/Isim/Etiket" \
   -H "Authorization: Bearer API_ANAHTARINIZ"
 ```
 
-**3. Yanıtı okuyun.** Başarılı yanıtlarda sonuç `data` içindedir:
+**3. Yanıtı okuyun.** Başarılı yanıtlarda sonuç `data` içindedir, kütüphaneler de aynı `data`yı verir:
 
 ```jsonc
 {
