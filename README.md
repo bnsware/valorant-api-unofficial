@@ -1,170 +1,235 @@
-<h1 align="center">Valorant API (unofficial) · ugiAPI</h1>
+<p align="center">
+  <a href="https://api.ugilabs.com"><img src="https://api.ugilabs.com/assets/logo.png" alt="ugiAPI" width="88"></a>
+</p>
+
+<h1 align="center">ugiAPI · Unofficial Valorant API</h1>
 
 <p align="center">
-  Free REST API for Valorant player data: <b>rank &amp; RR history, match history with headshot % / ADR / first kills, stored match stats, leaderboards and webhooks</b>.<br>
-  Official JavaScript and Python clients included.
+  Ranks, RR history, matches, agent stats and leaderboards as clean JSON.<br>
+  Free to start, with ready-made JavaScript and Python clients.
 </p>
 
 <p align="center">
-  <a href="https://api.ugilabs.com/docs/"><img alt="Docs" src="https://img.shields.io/badge/docs-api.ugilabs.com-10b981?style=for-the-badge"></a>
-  <img alt="API version" src="https://img.shields.io/badge/API-v1.3.0-3f3f46?style=for-the-badge">
-  <a href="https://api.ugilabs.com/status"><img alt="Status" src="https://img.shields.io/badge/status-live-10b981?style=for-the-badge"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-3f3f46?style=for-the-badge"></a>
+  <a href="https://api.ugilabs.com/changelog"><img alt="API version 1.3.0" src="https://img.shields.io/badge/API-v1.3.0-FF4D64?style=flat-square"></a>
+  <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
+  <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-141B2A?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="https://api.ugilabs.com/docs/">Documentation</a> ·
+  <a href="https://api.ugilabs.com/panel/"><b>Get a free key</b></a> ·
+  <a href="https://api.ugilabs.com/docs/">Docs</a> ·
   <a href="https://api.ugilabs.com/examples">Examples</a> ·
-  <a href="https://api.ugilabs.com/openapi.json">OpenAPI</a> ·
-  <a href="https://api.ugilabs.com/changelog">Changelog</a> ·
   <a href="https://api.ugilabs.com/status">Status</a> ·
   <a href="README.tr.md">Türkçe</a>
 </p>
 
 ---
 
+This repository holds the **open-source clients** for [ugiAPI](https://api.ugilabs.com), working examples and the OpenAPI description. The API itself is a hosted service: you create a key and call it over HTTPS, there is nothing to run yourself.
+
+**What people build with it:** Discord rank bots, stream overlays, stat pages for their own team, match notifications, RR graphs.
+
 ## Contents
 
 - [Quick start](#quick-start)
-- [Get an API key](#get-an-api-key)
-- [Endpoints](#endpoints)
-- [Clients (JavaScript, Python)](#clients)
+- [Which endpoint do I need?](#which-endpoint-do-i-need)
+- [All endpoints](#all-endpoints)
+- [Clients](#clients)
+- [Recipes](#recipes)
 - [Plans and limits](#plans-and-limits)
-- [Response headers](#response-headers)
+- [Saving requests](#saving-requests)
 - [Errors](#errors)
 - [Webhooks](#webhooks)
+- [FAQ](#faq)
 - [Rules](#rules)
 - [Legal](#legal)
 
 ## Quick start
+
+**1. Create a key.** Sign in to the [developer panel](https://api.ugilabs.com/panel/) with Discord and create an API key. You can lock it to your server's IP addresses or your site's origins.
+
+**2. Send your first request.** Replace `Name` and `Tag` with a Riot ID (`Name#Tag`).
 
 ```bash
 curl "https://api.ugilabs.com/v1/rank/eu/Name/Tag" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
-```json
+**3. Read the answer.** Successful responses put the result in `data`:
+
+```jsonc
 {
   "status": 200,
   "data": {
     "name": "Name",
     "tag": "Tag",
     "puuid": "6f1d2c3b-…",
-    "current_data": { "currenttier": 21, "currenttierpatched": "Ascendant 1", "ranking_in_tier": 47, "wins": 31, "games": 58 },
-    "peak": { "tier": 22, "tier_patched": "Ascendant 2", "source": "win" },
-    "by_season": [ … ]
+    "current_data": {
+      "currenttier": 21,
+      "currenttierpatched": "Ascendant 1",
+      "ranking_in_tier": 47,          // RR
+      "wins": 31,                     // this act
+      "games": 58
+    },
+    "peak": { "tier": 22, "tier_patched": "Ascendant 2" },
+    "by_season": [ /* one entry per act */ ]
   }
 }
 ```
 
-**JavaScript** (Node.js 18+, no dependencies)
+> [!WARNING]
+> Treat your key like a password. Keep it on your server or in an environment variable, never in browser code, a public repository or a screenshot. If it leaks, regenerate it in the panel.
 
-```bash
-npm install github:bnsware/valorant-api-unofficial
-```
+`X-API-Key: YOUR_API_KEY` works too. `?api_key=` is there for tools that cannot send headers, but keys in URLs end up in logs.
+
+## Which endpoint do I need?
+
+| I want to… | Use |
+| --- | --- |
+| show someone's current rank and peak | `rank` |
+| show the last games' RR gains and losses | `rank-history` (up to 20 games) |
+| draw a longer RR graph | `stored-rank-history` |
+| list the latest matches | `matches` |
+| look further back, or filter by map, agent or act | `stored-matches` |
+| compare a player's results per agent and map | `stats` |
+| show a full scoreboard | `match` |
+| be told when a player finishes a game | [webhooks](#webhooks) instead of polling |
+
+**`stored-*` and `stats` read our own records.** They cost no Riot queries when you ask by PUUID, but they only contain what has been fetched through ugiAPI. There can be gaps, so do not present them as lifetime totals.
+
+## All endpoints
+
+Base URL `https://api.ugilabs.com`. Regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`. URL-encode names (`Some%20Player`); the clients do it for you.
+
+**Player**
+
+| Endpoint | Returns | Options |
+| --- | --- | --- |
+| `GET /v1/account/{name}/{tag}` | PUUID, Riot ID, level, player card, title | `region`, `enrich=false` |
+| `GET /v1/rank/{region}/{name}/{tag}` | Tier, RR, wins and games, all-time peak, per-act summary | `force` |
+| `GET /v1/rank-history/{region}/{name}/{tag}` | RR changes: before and after, bonus, refunds, derank protection | `size` 1–20, `force` |
+| `GET /v1/stored-rank-history/{region}/{name}/{tag}` | Stored RR changes and a summary (net RR, peak) | `season`, `size`, `page` |
+| `GET /v1/stats/{region}/{name}/{tag}` | Totals per agent and per map | `mode`, `map`, `agent`, `season` |
+
+**Matches**
+
+| Endpoint | Returns | Options |
+| --- | --- | --- |
+| `GET /v1/matches/{region}/{name}/{tag}` | Recent matches with K/D/A, headshot %, ADR, first kills, economy | `size`, `mode`, `start`, `force` |
+| `GET /v1/stored-matches/{region}/{name}/{tag}` | Stored matches and a summary (win %, K/D, HS %, ADR, ACS) | `mode`, `map`, `agent`, `season`, `size`, `page` |
+| `GET /v1/match/{matchId}` | Every player, both teams, every round | `region` |
+
+**Game**
+
+| Endpoint | Returns | Options |
+| --- | --- | --- |
+| `GET /v1/leaderboard/{region}` | Ranked leaderboard | `actId`, `size` 1–200, `start`, `search` |
+| `GET /v1/content` | Agents, maps, acts, modes, cards, titles | `locale` (`en-US`, `tr-TR`) |
+| `GET /v1/crosshair` | A crosshair code as an image | `code`, `size` 32–1024, `format` (`png`, `svg`) |
+| `GET /v1/version` | Current game version | |
+| `GET /v1/status/{region}` | API and Riot service status, **no key needed** | |
+
+**Webhook players**
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /v1/webhook` | Webhook status and player limit |
+| `GET /v1/webhook/players` | Lists tracked players |
+| `POST /v1/webhook/players` | Starts tracking a player |
+| `DELETE /v1/webhook/players/{id}` | Stops tracking a player |
+
+- **By PUUID:** every player route also exists as `/v1/by-puuid/…`, for example `/v1/by-puuid/rank/{region}/{puuid}`. PUUIDs stay the same when a player changes their name.
+- **`mode`:** `competitive`, `unrated`, `swiftplay`, `spikerush`, `deathmatch`, `teamdeathmatch`, `premier`, `escalation`, `replication`, `snowball`, `newmap`, `custom`.
+- **`season`:** an act UUID from `/v1/content`.
+- **Turkish names:** add `?lang=tr` for Turkish map, agent and rank names where available.
+
+Every field is described in the [documentation](https://api.ugilabs.com/docs/) and in [`openapi.json`](openapi.json) (OpenAPI 3.1).
+
+## Clients
+
+| | JavaScript / TypeScript | Python |
+| --- | --- | --- |
+| Needs | Node.js 18+, Deno or Bun | Python 3.8+, `requests` |
+| Install | `npm install github:bnsware/valorant-api-unofficial` | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` |
+| Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) |
 
 ```js
 import { UgiApi } from 'ugiapi';
 
 const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data } = await api.getMatches({ region: 'eu', name: 'Name', tag: 'Tag', mode: 'competitive', size: 5 });
-for (const m of data.matches) console.log(m.map_details?.name, m.player.stats.kills, m.player.combat?.headshot_pct);
-```
+const { data, meta } = await api.getRank({ region: 'eu', name: 'Name', tag: 'Tag' });
 
-**Python** (3.8+)
-
-```bash
-pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
+console.log(data.current_data.currenttierpatched, data.current_data.ranking_in_tier, 'RR');
+console.log('requests left this minute:', meta.rateLimit.remaining);
 ```
 
 ```python
+import os
 from ugiapi import UgiApi
 
-api = UgiApi("YOUR_API_KEY")
-summary = api.get_stored_matches("eu", "Name", "Tag", mode="competitive").data["summary"]
-print(summary["win_pct"], summary["kd"], summary["headshot_pct"], summary["adr"])
+api = UgiApi(os.environ["UGIAPI_KEY"])
+res = api.get_rank("eu", "Name", "Tag")
+
+print(res.data["current_data"]["currenttierpatched"], res.data["current_data"]["ranking_in_tier"], "RR")
+print("requests left this minute:", res.meta.rate_limit.remaining)
 ```
 
-## Get an API key
+Both clients cover every endpoint and:
 
-1. Open the developer panel: **https://api.ugilabs.com/panel/**
-2. Sign in with Discord.
-3. Create a key. You can restrict it to your server's IP addresses or your website's origins.
+- wait and retry on `429` and `503` when the API says how long, but not when a daily quota is used up
+- raise one error type with a stable `code`
+- give you limits, cache state and cost in `meta`
+- verify webhook signatures
 
-Send the key as `Authorization: Bearer YOUR_API_KEY` (recommended) or `X-API-Key: YOUR_API_KEY`. `?api_key=` also works (useful for Twitch bots), but it ends up in logs.
+Another language? Generate a client from [`openapi.json`](openapi.json) with [OpenAPI Generator](https://openapi-generator.tech/), or import the file into Postman.
 
-> Never put your key in public code, a browser bundle or a screenshot. If it leaks, regenerate it in the panel.
+## Recipes
 
-## Endpoints
-
-Base URL: `https://api.ugilabs.com` · every endpoint is `GET` except adding and removing webhook players · regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`
-
-Every route that takes a Riot ID also has a PUUID version under `/v1/by-puuid/…`.
-
-| Endpoint | What you get |
-| --- | --- |
-| `/v1/account/{name}/{tag}` | PUUID, Riot ID, account level, player card and title |
-| `/v1/rank/{region}/{name}/{tag}` | Current tier and RR, wins and games this act, **all-time peak** and a per-act summary |
-| `/v1/rank-history/{region}/{name}/{tag}` | Last 1–20 competitive games: RR earned, tier and RR before/after, performance bonus, **RR refunds**, **derank protection** |
-| `/v1/matches/{region}/{name}/{tag}` | Recent matches with K/D/A, **headshot %, ADR, first kills/deaths, economy**. Filter with `?mode=`, page with `?start=` |
-| `/v1/stored-matches/{region}/{name}/{tag}` | Long-term match list from our match store with filters (mode, map, agent, act), pagination and a **summary** (win %, K/D, HS %, ADR, ACS). **No Riot query cost** |
-| `/v1/stored-rank-history/{region}/{name}/{tag}` | RR changes we have kept, newest first, with a summary (net RR, gains, losses, peak). Collected since v1.3.0. **No Riot query cost** |
-| `/v1/stats/{region}/{name}/{tag}` | Totals **per agent and per map** from stored matches: win %, K/D, HS %, ADR, ACS |
-| `/v1/match/{matchId}` | Full match: every player with stats and combat numbers, teams, rounds with first kills |
-| `/v1/leaderboard/{region}` | Ranked leaderboard (act, page, search by name) |
-| `/v1/content` | Agents, maps, acts, game modes, player cards and titles (`en-US`, `tr-TR`) |
-| `/v1/version` | Current game version |
-| `/v1/crosshair?code=…` | A crosshair code as a PNG or SVG image |
-| `/v1/webhook`, `/v1/webhook/players` | Webhook status; list, add (`POST`) and remove (`DELETE`) tracked players |
-| `/v1/status/{region}` | Riot service status (**no key needed**) |
-
-`mode` values: `competitive`, `unrated`, `swiftplay`, `spikerush`, `deathmatch`, `teamdeathmatch`, `premier`, `escalation`, `replication`, `snowball`, `newmap`, `custom`.
-
-Full parameter and field reference: **https://api.ugilabs.com/docs/** · machine-readable: [`openapi.json`](openapi.json) (OpenAPI 3.1, import it into Postman or generate your own client).
-
-## Clients
-
-| Language | Folder | Install |
+| Example | JavaScript | Python |
 | --- | --- | --- |
-| JavaScript / TypeScript | [`js/`](js/) | `npm install github:bnsware/valorant-api-unofficial` |
-| Python | [`python/`](python/) | `pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"` |
+| Discord bot with a `/rank` command | [discord-bot.js](js/examples/discord-bot.js) | [discord_bot.py](python/examples/discord_bot.py) |
+| Player overview in the terminal | [player-stats.js](js/examples/player-stats.js) | [player_stats.py](python/examples/player_stats.py) |
+| Most played agents and maps, RR trend | [agent-stats.js](js/examples/agent-stats.js) | [agent_stats.py](python/examples/agent_stats.py) |
+| Webhook receiver | [webhook-server.js](js/examples/webhook-server.js) | [webhook_flask.py](python/examples/webhook_flask.py) |
 
-Both clients:
+More, with previews and PHP versions: [api.ugilabs.com/examples](https://api.ugilabs.com/examples).
 
-- cover every endpoint, with types (TypeScript definitions included)
-- return `{ data, meta }`: `meta` carries cache status, remaining requests, Riot query budget and what the call cost
-- retry `429`/`503` automatically using `Retry-After` (never for daily quota errors)
-- support ETags (`304 Not Modified`)
-- raise a typed error with a stable `code` and the `request_id`
-- include a webhook signature verifier
-
-Examples: [Discord bot](js/examples/discord-bot.js) · [player stats](js/examples/player-stats.js) · [webhook server](js/examples/webhook-server.js) · [Python Discord bot](python/examples/discord_bot.py) · [Python player stats](python/examples/player_stats.py) · [Flask webhook](python/examples/webhook_flask.py)
-
-Using another language? Generate a client from [`openapi.json`](openapi.json) with [OpenAPI Generator](https://openapi-generator.tech/).
+**Streaming?** You may not need code at all. The panel's [stream tools](https://api.ugilabs.com/panel/stream) give you a live rank box for OBS and a `!rank` command for Nightbot and StreamElements.
 
 ## Plans and limits
 
 | | Basic | Advanced | Premium |
 | --- | :-: | :-: | :-: |
-| Matches per request (`/v1/matches`) | 5 | 10 | 20 |
-| Stored matches per page | 20 | 50 | 100 |
-| Webhooks | – | ✓ | ✓ |
-| `?force=true` (skip cache) | – | – | ✓ |
+| Price | Free | Free, on application | Paid |
+| Matches per request | 5 | 10 | 20 |
+| Stored records per page | 20 | 50 | 100 |
+| Skip the cache with `?force=true` | – | – | ✓ |
 
-Every key has a **per-minute** and a **daily** request limit, plus a **Riot query budget**: only lookups that are not already cached count against the budget. Data is served from a shared cache; how fresh live data is (rank, rank history, match list) depends on your plan. Current numbers: **https://api.ugilabs.com/docs/#rate-limiting**.
+Three things are counted for each key:
 
-## Response headers
+1. **Requests per minute**
+2. **Requests per day**, reset at 00:00 UTC
+3. **Riot query budget**: spent only when we have to ask Riot for fresh data. Cached answers are free.
+
+Current numbers, data freshness and webhook availability for each plan are in the [live table](https://api.ugilabs.com/docs/#rate-limiting). They can change, so read them from the response headers instead of hard-coding them.
+
+## Saving requests
+
+- **Save the PUUID.** Look a Riot ID up once, then use the `by-puuid` routes.
+- **Reuse the ETag.** Send it back as `If-None-Match`; unchanged data comes back as an empty `304`.
+- **Use webhooks** instead of asking for the same player every minute.
+- **Watch the headers** and slow down before you reach zero.
 
 | Header | Meaning |
 | --- | --- |
-| `X-Cache`, `Age`, `X-Cache-TTL` | Cache hit or miss, age of the data, seconds it still counts as fresh for your plan |
-| `ETag` / `If-None-Match` | Send the ETag back to get `304 Not Modified` |
-| `X-RateLimit-Limit / -Remaining / -Reset` | Per-minute request limit (`-Daily-*` for the daily one) |
-| `X-RateLimit-Upstream-*` | Riot query budget (minute and day) |
-| `X-Upstream-Cost` | Riot queries this request spent (`0` = served from cache) |
-| `RateLimit-Policy`, `RateLimit` | The same limits in the IETF format: windows `"minute"`, `"day"`, `"riot-minute"`, `"riot-day"` |
-| `Retry-After` | On `429` and `503`: seconds to wait |
-| `X-Request-Id` | Include it when you ask for support |
+| `X-RateLimit-Limit`, `-Remaining`, `-Reset` | Requests this minute (`X-RateLimit-Daily-*` for the day) |
+| `X-RateLimit-Upstream-*` | Riot query budget per minute (`X-RateLimit-Upstream-Daily-*` for the day) |
+| `X-Upstream-Cost` | Riot queries this request spent; `0` means none |
+| `X-Cache`, `Age`, `X-Cache-TTL` | `HIT` or `MISS`, age in seconds, seconds it still counts as fresh |
+| `RateLimit`, `RateLimit-Policy` | The same limits in the IETF draft format |
+| `Retry-After` | Seconds to wait before trying again |
+| `X-Request-Id` | Include it when you ask for help |
 
 ## Errors
 
@@ -172,52 +237,95 @@ Every key has a **per-minute** and a **daily** request limit, plus a **Riot quer
 { "status": 404, "error": "Player not found", "code": "player_not_found", "request_id": "ab85df05829198f2" }
 ```
 
-Branch on `code`, never on the message.
+Check `code` in your program. The `error` text is for people and may change.
 
-| HTTP | Codes |
-| :-: | --- |
-| 400 | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `invalid_body`, `invalid_crosshair`, `act_unknown`, `force_not_allowed` |
-| 401 | `api_key_missing`, `api_key_invalid` |
-| 403 | `ip_not_allowed`, `origin_not_allowed`, `forbidden`, `tier_locked` |
-| 404 | `player_not_found`, `not_found`, `endpoint_not_found` |
-| 405 | `method_not_allowed` |
-| 409 | `limit_reached`, `already_tracked` |
-| 429 | `rate_limited`, `daily_quota_exceeded`, `user_daily_quota_exceeded`, `upstream_budget_exceeded` — wait for `Retry-After` |
-| 503 | `service_unavailable`, `maintenance` — wait for `Retry-After` |
+| HTTP | What happened | Codes |
+| :-: | --- | --- |
+| 400 | Something in the request is wrong | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `invalid_body`, `invalid_crosshair`, `act_unknown`, `force_not_allowed` |
+| 401 | The key is missing or not valid | `api_key_missing`, `api_key_invalid` |
+| 403 | The key may not do this | `ip_not_allowed`, `origin_not_allowed`, `forbidden`, `tier_locked` |
+| 404 | Nothing found | `player_not_found`, `not_found`, `endpoint_not_found` |
+| 405 | Wrong HTTP method | `method_not_allowed` |
+| 409 | Webhook player conflict | `limit_reached`, `already_tracked` |
+| 414 | The address is too long | `bad_request` |
+| 429 | A limit is used up | `rate_limited`, `daily_quota_exceeded`, `user_daily_quota_exceeded`, `upstream_budget_exceeded` |
+| 503 | Temporarily unavailable | `service_unavailable`, `maintenance` |
 
 ## Webhooks
 
-Instead of polling, let us call you. Add tracked players in the panel (**https://api.ugilabs.com/panel/webhooks**) or through `/v1/webhook/players` and you get a signed `POST` on:
+Instead of asking again and again, let us call you. Set a URL in the [panel](https://api.ugilabs.com/panel/webhooks) and add the players to track there or through the API. Webhooks depend on your plan; see the [current table](https://api.ugilabs.com/docs/#webhooks).
 
-- `match.new` — the player finished a match (with K/D/A, agent, map and result)
-- `rank.changed` — tier or RR changed
-- `account.level_changed`
-- `webhook.test`
+| Event | Sent when |
+| --- | --- |
+| `match.new` | a new match appears in the player's history |
+| `rank.changed` | the tier or RR changes |
+| `account.level_changed` | the account level changes |
+| `webhook.test` | you press the test button in the panel |
 
-Verify every delivery: `X-UGI-Signature: sha256=HMAC_SHA256(secret, X-UGI-Timestamp + "." + raw_body)`. Reject timestamps older than 5 minutes, answer `2xx` within 5 seconds and skip `X-UGI-Delivery` ids you have already processed. Both clients ship a verifier:
-
-```js
-import { verifyWebhook } from 'ugiapi';
-const ok = await verifyWebhook({ secret, body: rawBody, signature: req.headers['x-ugi-signature'], timestamp: req.headers['x-ugi-timestamp'] });
+```jsonc
+{
+  "event": "match.new",
+  "delivery_id": "3f2a9c1e7b4d4f0a8e6b2c5d1a9f7e3b",
+  "puuid": "44444444-…",
+  "region": "eu",
+  "label": "Main account",
+  "changes": { "rr": { "from": 50, "to": 71 } },   // only what changed
+  "data": {                                        // the state right now
+    "account": { "name": "Name", "tag": "Tag", "account_level": 41 },
+    "rank": { "tier": 12, "tier_name": "Gold 1", "rr": 71 },
+    "last_match": { "queue": "competitive", "won": true, "kills": 20, "deaths": 10, "assists": 5 }
+  },
+  "sent_at": "2026-11-17T20:15:03Z"
+}
 ```
+
+Handling a delivery safely:
+
+1. **Verify it** with `verifyWebhook` (JavaScript) or `verify_webhook` (Python). Pass the raw body, not re-encoded JSON.
+2. **Answer `2xx` within 5 seconds**, then do the slow work.
+3. **Skip repeats.** Retries keep the same `X-UGI-Delivery` id.
+
+Failed deliveries are retried after 1, 5 and 30 minutes. After 20 failures in a row the webhook is switched off until you turn it on again.
+
+**Only need messages in Discord?** Paste a Discord channel webhook URL in the panel and you get finished cards, with no server of your own.
+
+## FAQ
+
+**Is it free?**
+Basic is free, and so is Advanced once your application is approved. Premium is paid.
+
+**The rank I see is a few minutes old. Why?**
+Answers come from a shared cache. How old they may be depends on your plan; `Age` tells you the exact number of seconds.
+
+**`matches` shows a game but `stored-matches` does not?**
+Stored data grows as matches are fetched through ugiAPI, and it can have gaps.
+
+**Can I call it straight from my website?**
+Call it from your server. Anything in browser code can be read by visitors, including your key.
+
+**What is not available?**
+Stores, inventories, live or pre-game matches, console players, Premier teams and esports data.
+
+**The old `/v1/mmr` address still works. Should I switch?**
+Yes, to `/v1/rank` and `/v1/rank-history`. The old routes are deprecated.
+
+**Where do I get help?**
+Open a ticket on the Support page of the [panel](https://api.ugilabs.com/panel/support) and include the `request_id`. For a problem in these clients, [open an issue](https://github.com/bnsware/valorant-api-unofficial/issues). Never post your key.
 
 ## Rules
 
-By using ugiAPI you agree to the [Terms of Service](https://api.ugilabs.com/legal/terms). In short:
+The [Terms of Use](https://api.ugilabs.com/legal/terms) apply. The short version:
 
-- Do not share your API key with third parties.
-- Do not try to get around the rate and quota limits of your key.
-- Do not use the service for anything unlawful.
-- Do not offer others tools that show other players' stores, wallets or inventories.
+- Keep your key to yourself and stay within its limits.
+- Do not offer tools that show other players' stores, wallets or inventories.
 - Do not reveal hidden player names, and do not check accounts for sale, purchase or valuation.
 - Do not collect player data or profile players at scale without their knowledge or consent.
-- Do not try to reverse-engineer or abuse the system.
-- Do not use the data to harass, stalk or harm other players.
+- Do not use the data to harass, stalk or harm anyone, or for anything unlawful.
+
+Breaking them can cost you your key and account.
 
 ## Legal
 
 ugiAPI isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, Valorant and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
-The client code in this repository is released under the [MIT License](LICENSE). The API itself is provided "as is", without guarantees of uptime or data accuracy.
-
-Images of agents, maps and ranks come from [valorant-api.com](https://valorant-api.com).
+The code in this repository is released under the [MIT License](LICENSE). The API is provided "as is", without guarantees of uptime or data accuracy. Images of agents, maps and ranks come from [valorant-api.com](https://valorant-api.com).

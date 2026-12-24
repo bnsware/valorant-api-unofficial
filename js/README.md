@@ -1,6 +1,10 @@
-# ugiapi · JavaScript / TypeScript client
+# ugiapi for JavaScript and TypeScript
 
-Zero-dependency client for [ugiAPI](https://api.ugilabs.com), the unofficial Valorant API. Node.js 18+, Deno, Bun and modern browsers. TypeScript definitions included.
+The client for [ugiAPI](https://api.ugilabs.com), an unofficial Valorant API. No dependencies, TypeScript definitions included. Runs on Node.js 18+, Deno and Bun.
+
+New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main README](../README.md) explains endpoints, limits and error codes.
+
+## Install
 
 ```bash
 npm install github:bnsware/valorant-api-unofficial
@@ -84,7 +88,51 @@ for await (const { data } of api.matchPages({ region: 'eu', name: 'Name', tag: '
 
 Each new page costs Riot queries. For long-term stats, prefer `getStoredMatches` (no Riot query cost).
 
+## Errors
+
+Every failed request throws a `UgiApiError`:
+
+```js
+try {
+  await api.getRank({ region: 'eu', name: 'Name', tag: 'Tag' });
+} catch (e) {
+  if (!(e instanceof UgiApiError)) throw e;      // network problem or a bug
+  if (e.code === 'player_not_found') return null;
+  if (e.status === 429) console.log('try again in', e.retryAfter, 's');
+  console.error(e.code, e.requestId);            // send requestId when you ask for help
+}
+```
+
+Short waits are handled for you: the client retries `429` and `503` up to `retries` times, unless the wait is longer than `maxRetryWait` or a daily quota is used up.
+
+## Agent and map stats
+
+```js
+const { data } = await api.getStats({ region: 'eu', name: 'Name', tag: 'Tag', mode: 'competitive' });
+for (const s of data.agents) console.log(s.agent.name, s.matches, `${s.win_pct}%`, s.kd);
+```
+
+These totals come from matches stored by ugiAPI, not from the player's whole history.
+
+## Crosshair image
+
+```js
+import { writeFile } from 'node:fs/promises';
+
+const { data } = await api.getCrosshair({ code: '0;P;c;5;h;0', size: 256 });
+await writeFile('crosshair.png', data);
+```
+
 ## Webhooks
+
+Manage tracked players from code (your plan must include webhooks):
+
+```js
+const { data: added } = await api.addWebhookPlayer({ region: 'eu', name: 'Name', tag: 'Tag', label: 'Main account' });
+await api.removeWebhookPlayer({ id: added.id });
+```
+
+Check that a delivery really came from us:
 
 ```js
 import { verifyWebhook } from 'ugiapi';

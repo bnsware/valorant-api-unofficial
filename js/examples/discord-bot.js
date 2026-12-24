@@ -1,16 +1,26 @@
 // /rank slash command for Discord (discord.js v14).
 // npm i discord.js github:bnsware/valorant-api-unofficial
 // DISCORD_TOKEN=... UGIAPI_KEY=... node discord-bot.js
-// Register a "rank" command with string options "name", "tag" and "region" first.
-import { Client, GatewayIntentBits, EmbedBuilder } from 'discord.js';
-import { UgiApi, UgiApiError } from 'ugiapi';
+// The /rank command is registered when the bot starts.
+import { Client, Events, GatewayIntentBits, EmbedBuilder, SlashCommandBuilder } from 'discord.js';
+import { UgiApi, UgiApiError, REGIONS } from 'ugiapi';
 
 const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY, userAgent: 'my-rank-bot/1.0' });
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
-client.once('ready', () => console.log(`Logged in as ${client.user.tag}`));
+const command = new SlashCommandBuilder()
+  .setName('rank')
+  .setDescription("Show a player's Valorant rank")
+  .addStringOption((o) => o.setName('name').setDescription('Riot name').setRequired(true))
+  .addStringOption((o) => o.setName('tag').setDescription('Riot tag (without #)').setRequired(true))
+  .addStringOption((o) => o.setName('region').setDescription('Default: eu').addChoices(...REGIONS.map((r) => ({ name: r, value: r }))));
 
-client.on('interactionCreate', async (interaction) => {
+client.once(Events.ClientReady, async () => {
+  await client.application.commands.create(command);
+  console.log(`Logged in as ${client.user.tag}`);
+});
+
+client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'rank') return;
   await interaction.deferReply();
   const name = interaction.options.getString('name', true);

@@ -1,6 +1,10 @@
-# ugiapi · Python client
+# ugiapi for Python
 
-Single-file client for [ugiAPI](https://api.ugilabs.com), the unofficial Valorant API. Python 3.8+, depends only on `requests`.
+The client for [ugiAPI](https://api.ugilabs.com), an unofficial Valorant API. One file, Python 3.8+, needs only `requests`.
+
+New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main README](../README.md) explains endpoints, limits and error codes.
+
+## Install
 
 ```bash
 pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
@@ -74,7 +78,49 @@ for m in s["matches"]:
     print(m["started_at"], m["map"]["name"], m["player"]["kills"], m["result"]["won"])
 ```
 
+These numbers come from matches stored by ugiAPI, not from the player's whole history.
+
+## Agent and map stats
+
+```python
+stats = api.get_stats("eu", "Name", "Tag", mode="competitive").data
+for s in stats["agents"]:
+    print(s["agent"]["name"], s["matches"], s["win_pct"], s["kd"])
+```
+
+## Errors
+
+Every failed request raises a `UgiApiError`:
+
+```python
+try:
+    api.get_rank("eu", "Name", "Tag")
+except UgiApiError as e:
+    if e.status == 429:
+        print("try again in", e.retry_after, "s")
+    print(e.code, e.request_id)   # send request_id when you ask for help
+```
+
+Short waits are handled for you: the client retries `429` and `503` up to `retries` times, unless the wait is longer than `max_retry_wait` or a daily quota is used up.
+
+## Crosshair image
+
+```python
+png = api.get_crosshair("0;P;c;5;h;0", size=256).data
+with open("crosshair.png", "wb") as f:
+    f.write(png)
+```
+
 ## Webhooks
+
+Manage tracked players from code (your plan must include webhooks):
+
+```python
+added = api.add_webhook_player("eu", "Name", "Tag", label="Main account").data
+api.remove_webhook_player(added["id"])
+```
+
+Check that a delivery really came from us:
 
 ```python
 from ugiapi import verify_webhook

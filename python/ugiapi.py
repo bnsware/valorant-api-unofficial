@@ -289,7 +289,7 @@ class UgiApi:
         """Crosshair code as an image. `.data` is the PNG or SVG file as bytes."""
         return self.request("/v1/crosshair", {"code": code, "size": size, "format": format}, etag, raw=True)
 
-    # ------------------------------------------------------------ webhook players (Advanced and Premium)
+    # ------------------------------------------------------------ webhook players (depends on your plan)
     def get_webhook(self) -> Result:
         """Your webhook status and player limit."""
         return self.request("/v1/webhook")

@@ -258,7 +258,7 @@ export class UgiApi {
     return this.request(`/v1/status/${enc(need(region, 'region'))}`, {}, { etag, signal });
   }
 
-  // ---------------------------------------------------------------- Webhook players (Advanced and Premium)
+  // ---------------------------------------------------------------- Webhook players (depends on your plan)
   /** Your webhook status and player limit. */
   getWebhook({ signal } = {}) {
     return this.request('/v1/webhook', {}, { signal });
