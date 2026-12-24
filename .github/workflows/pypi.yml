@@ -1,0 +1,23 @@
+name: Publish the Python client to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build requests
+      - run: python python/tests/test_ugiapi.py
+      - run: cp LICENSE python/ && python -m build --outdir dist python
+      - uses: pypa/gh-action-pypi-publish@release/v1

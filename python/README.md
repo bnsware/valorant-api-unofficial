@@ -7,7 +7,7 @@ New here? [Create a free key](https://api.ugilabs.com/panel/) first. The [main R
 ## Install
 
 ```bash
-pip install "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
+pip install ugiapi
 ```
 
 Or just copy [`ugiapi.py`](https://github.com/bnsware/valorant-api-unofficial/blob/main/python/ugiapi.py) into your project.

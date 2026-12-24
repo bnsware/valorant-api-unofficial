@@ -1,6 +1,6 @@
 """/rank slash command for Discord (discord.py 2.x).
 
-pip install discord.py "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
+pip install discord.py ugiapi
 DISCORD_TOKEN=... UGIAPI_KEY=... python discord_bot.py
 """
 import os

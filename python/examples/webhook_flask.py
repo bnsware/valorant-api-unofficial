@@ -1,6 +1,6 @@
 """Webhook receiver with Flask.
 
-pip install flask "git+https://github.com/bnsware/valorant-api-unofficial#subdirectory=python"
+pip install flask ugiapi
 UGIAPI_WEBHOOK_SECRET=whsec_... flask --app webhook_flask run
 """
 import os
