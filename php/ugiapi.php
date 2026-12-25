@@ -4,16 +4,17 @@
  * One file, no packages. Needs PHP 8.1+ with the curl extension.
  *
  *     require 'ugiapi.php';
- *     $api = new UgiApi\UgiApi('YOUR_API_KEY');
- *     $rank = $api->player('eu', 'Name#Tag')->rank();
- *     echo $rank->data['current_data']['currenttierpatched'];
+ *     $ugi = new UgiApi\UgiApi('YOUR_API_KEY');
+ *     $rank = $ugi->rank('Name#Tag');
+ *     echo $rank->tier, ' ', $rank->rr;
  */
 declare(strict_types=1);
 
 namespace UgiApi;
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const REGIONS = ['eu', 'na', 'ap', 'kr', 'br', 'latam'];
+const REGION_HELP = 'eu (Europe, Türkiye), na (North America), ap (Asia Pacific), kr (Korea), br (Brazil), latam (Latin America) or auto';
 const MODES = ['competitive', 'unrated', 'swiftplay', 'spikerush', 'deathmatch', 'teamdeathmatch',
     'premier', 'escalation', 'replication', 'snowball', 'newmap', 'custom'];
 
@@ -63,6 +64,8 @@ final class Meta
     /** @var array{limit: ?int, remaining: ?int, reset: ?int} */
     public readonly array $upstreamDaily;
     public readonly ?string $deprecation;
+    /** Region the player was found in, on player endpoints */
+    public readonly ?string $region;
 
     /**
      * @param array<string, string> $headers lower-case names
@@ -85,6 +88,7 @@ final class Meta
         $this->upstream = $window('x-ratelimit-upstream-');
         $this->upstreamDaily = $window('x-ratelimit-upstream-daily-');
         $this->deprecation = $headers['deprecation'] ?? null;
+        $this->region = $headers['x-region'] ?? null;
     }
 
     /** @return array{0: int, 1: int}|null requests left and seconds to the reset of the minute window */
@@ -102,10 +106,162 @@ final class Result
     }
 }
 
+/** Answer of $ugi->rank(). $raw is the full answer. */
+final class RankInfo
+{
+    /** @param array<string, mixed> $raw */
+    public function __construct(
+        public readonly ?string $name,
+        public readonly ?string $tag,
+        public readonly string $puuid,
+        public readonly string $region,
+        /** For example "Ascendant 1" */
+        public readonly string $tier,
+        public readonly int $tierId,
+        public readonly ?int $rr,
+        public readonly ?int $wins,
+        public readonly ?int $games,
+        public readonly ?string $peak,
+        public readonly ?string $icon,
+        public readonly array $raw,
+        public readonly Meta $meta,
+    ) {
+    }
+}
+
+/** One RR change of $ugi->history(). */
+final class HistoryInfo
+{
+    public function __construct(
+        public readonly string $matchId,
+        public readonly ?string $map,
+        /** RR won or lost */
+        public readonly ?int $change,
+        /** RR after the match */
+        public readonly ?int $rr,
+        public readonly ?string $tier,
+        public readonly ?bool $won,
+        public readonly ?string $date,
+    ) {
+    }
+}
+
+/** One match of $ugi->matches(). */
+final class MatchInfo
+{
+    public function __construct(
+        public readonly string $id,
+        public readonly ?string $map,
+        public readonly ?string $mode,
+        public readonly ?string $date,
+        public readonly ?string $agent,
+        public readonly ?int $kills,
+        public readonly ?int $deaths,
+        public readonly ?int $assists,
+        /** null for a draw and for modes without teams */
+        public readonly ?bool $won,
+        /** "13-9", own team first */
+        public readonly ?string $score,
+        public readonly ?float $headshotPct,
+        public readonly ?float $adr,
+    ) {
+    }
+
+    /**
+     * @internal
+     * @param array<string, mixed> $m
+     */
+    public static function from(array $m): self
+    {
+        $me = $m['player'] ?? [];
+        $teams = $m['teams'] ?? [];
+        $own = $teams[$me['team'] ?? ''] ?? null;
+        $other = $own !== null ? (array_values(array_diff_key($teams, [$me['team'] => 1]))[0] ?? null) : null;
+        $draw = $other !== null && $own['rounds_won'] === $other['rounds_won'];
+        return new self(
+            $m['match_id'], $m['map_details']['name'] ?? $m['map'] ?? null, $m['game_mode'] ?? null, $m['game_start'] ?? null,
+            $me['character_details']['name'] ?? null, $me['stats']['kills'] ?? null, $me['stats']['deaths'] ?? null, $me['stats']['assists'] ?? null,
+            $own !== null && !$draw ? $own['won'] : null, $other !== null ? $own['rounds_won'] . '-' . $other['rounds_won'] : null,
+            $me['combat']['headshot_pct'] ?? null, $me['combat']['adr'] ?? null,
+        );
+    }
+}
+
+/** Totals of an agent, a map or all matches. */
+final class TotalsInfo
+{
+    public function __construct(
+        /** Agent or map, or the player for the overall totals */
+        public readonly ?string $name,
+        public readonly int $matches,
+        public readonly int $wins,
+        public readonly int $losses,
+        public readonly ?float $winRate,
+        public readonly int $kills,
+        public readonly int $deaths,
+        public readonly int $assists,
+        public readonly ?float $kd,
+        public readonly ?float $headshotPct,
+        public readonly ?float $adr,
+    ) {
+    }
+
+    /**
+     * @internal
+     * @param array<string, mixed> $s
+     */
+    public static function from(?string $name, array $s): self
+    {
+        return new self($name, $s['matches'], $s['wins'], $s['losses'], $s['win_pct'], $s['kills'], $s['deaths'], $s['assists'], $s['kd'], $s['headshot_pct'], $s['adr']);
+    }
+}
+
+/** Answer of $ugi->stats(): $stats->total->winRate, $stats->agents[0]->name. */
+final class StatsInfo
+{
+    /**
+     * @param list<TotalsInfo> $agents
+     * @param list<TotalsInfo> $maps
+     * @param array<string, mixed> $raw
+     */
+    public function __construct(
+        public readonly ?string $name,
+        public readonly ?string $tag,
+        public readonly string $region,
+        public readonly TotalsInfo $total,
+        public readonly array $agents,
+        public readonly array $maps,
+        public readonly array $raw,
+        public readonly Meta $meta,
+    ) {
+    }
+}
+
+/** Answer of $ugi->account(). */
+final class AccountInfo
+{
+    /** @param array<string, mixed> $raw */
+    public function __construct(
+        public readonly ?string $name,
+        public readonly ?string $tag,
+        public readonly string $puuid,
+        public readonly string $region,
+        public readonly ?int $level,
+        /** Image address */
+        public readonly ?string $card,
+        public readonly ?string $title,
+        public readonly array $raw,
+        public readonly Meta $meta,
+    ) {
+    }
+}
+
 final class UgiApi
 {
     private const RETRYABLE = ['rate_limited', 'upstream_rate_limited', 'upstream_budget_exceeded', 'service_unavailable', 'maintenance'];
 
+    private readonly ?string $apiKey;
+    private readonly string $region;
     private readonly string $baseUrl;
     private readonly string $userAgent;
     private readonly ?string $cacheDir;
@@ -114,17 +270,18 @@ final class UgiApi
     private ?\CurlHandle $curl = null;
 
     /**
-     * @param string|null $apiKey       your key from https://api.ugilabs.com/panel/
+     * @param string|null $apiKey       your key from https://api.ugilabs.com/panel/ (default: UGIAPI_KEY environment variable)
      * @param int         $retries      automatic retries on 429/503 using Retry-After
      * @param int         $maxRetryWait never wait longer than this (seconds); keep it low on web pages
      * @param int         $timeout      seconds per request
      * @param string|null $userAgent    put in front of the User-Agent, for example "my-app/1.0"
      * @param string|null $cacheDir     folder for cached answers, shared by all page loads. Keep it outside your web root.
      * @param int         $cacheTtl     seconds to keep an answer when the API does not say how long it stays fresh
+     * @param string      $region       region for rank(), matches(), stats()... "auto" finds it for you
      * @param \Closure|null $transport  for tests: fn(string $method, string $url, array $headers, ?string $body): array{int, array<string, string>, string}
      */
     public function __construct(
-        #[\SensitiveParameter] private readonly ?string $apiKey = null,
+        #[\SensitiveParameter] ?string $apiKey = null,
         string $baseUrl = 'https://api.ugilabs.com',
         private readonly int $retries = 2,
         private readonly int $maxRetryWait = 10,
@@ -133,7 +290,10 @@ final class UgiApi
         ?string $cacheDir = null,
         private readonly int $cacheTtl = 30,
         private readonly ?\Closure $transport = null,
+        string $region = 'auto',
     ) {
+        $this->apiKey = $apiKey ?? (getenv('UGIAPI_KEY') ?: null);
+        $this->region = self::region($region);
         $this->baseUrl = rtrim($baseUrl, '/');
         $this->userAgent = ($userAgent !== null ? $userAgent . ' ' : '') . 'ugiapi-php/' . VERSION;
         if ($cacheDir !== null && !is_dir($cacheDir) && !@mkdir($cacheDir, 0700, true) && !is_dir($cacheDir)) {
@@ -146,6 +306,70 @@ final class UgiApi
     public function __debugInfo(): array
     {
         return ['baseUrl' => $this->baseUrl, 'apiKey' => $this->apiKey === null ? null : '***', 'cacheDir' => $this->cacheDir];
+    }
+
+    // ------------------------------------------------------------ simple use
+    // Every method takes "Name#Tag" or a PUUID, and an optional region.
+
+    /** $rank = $ugi->rank('Name#Tag'); echo $rank->tier, $rank->rr; */
+    public function rank(string $player, ?string $region = null, bool $force = false): RankInfo
+    {
+        $p = $this->player($region = self::region($region ?? $this->region), $player);
+        $res = $p->rank($force);
+        [$d, $meta] = [$res->data, $res->meta];
+        $now = $d['current_data'];
+        return new RankInfo($d['name'] ?? null, $d['tag'] ?? null, $d['puuid'], $meta->region ?? $region, $now['currenttierpatched'], $now['currenttier'],
+            $now['ranking_in_tier'] ?? null, $now['wins'] ?? null, $now['games'] ?? null, $d['peak']['tier_patched'] ?? null, $now['tier_details']['icon'] ?? null, $d, $meta);
+    }
+
+    /**
+     * Last RR changes, newest first.
+     * @return list<HistoryInfo>
+     */
+    public function history(string $player, ?string $region = null, ?int $size = null, bool $force = false): array
+    {
+        $data = $this->player(self::region($region ?? $this->region), $player)->rankHistory($size, $force)->data;
+        return array_map(static fn(array $h): HistoryInfo => new HistoryInfo($h['match_id'], $h['map_details']['name'] ?? $h['map'] ?? null,
+            $h['ranked_rating_earned'] ?? null, $h['ranked_rating_after_update'] ?? null, $h['tier'] ?? null, $h['won'] ?? null, $h['date'] ?? null), $data['history']);
+    }
+
+    /**
+     * Last matches, newest first.
+     * @return list<MatchInfo>
+     */
+    public function matches(string $player, ?string $region = null, ?int $size = null, ?string $mode = null, ?int $start = null, bool $force = false): array
+    {
+        $data = $this->player(self::region($region ?? $this->region), $player)->matches($size, $mode, $start, $force)->data;
+        return array_map(MatchInfo::from(...), $data['matches']);
+    }
+
+    /** Totals, best agents and maps from the matches ugiAPI has stored. */
+    public function stats(string $player, ?string $region = null, ?string $mode = null, ?string $map = null, ?string $agent = null, ?string $season = null): StatsInfo
+    {
+        $res = $this->player(self::region($region ?? $this->region), $player)->stats($mode, $map, $agent, $season);
+        $d = $res->data;
+        return new StatsInfo($d['name'] ?? null, $d['tag'] ?? null, $res->meta->region ?? $d['region'], TotalsInfo::from($d['name'] ?? null, $d['summary']),
+            array_map(static fn(array $a): TotalsInfo => TotalsInfo::from($a['agent']['name'], $a), $d['agents']),
+            array_map(static fn(array $m): TotalsInfo => TotalsInfo::from($m['map']['name'], $m), $d['maps']), $d, $res->meta);
+    }
+
+    /** $account = $ugi->account('Name#Tag'); echo $account->level; */
+    public function account(string $player, ?string $region = null): AccountInfo
+    {
+        $res = $this->player($region = self::region($region ?? $this->region), $player)->account();
+        $d = $res->data;
+        return new AccountInfo($d['name'] ?? null, $d['tag'] ?? null, $d['puuid'], $res->meta->region ?? $region, $d['account_level'] ?? null,
+            $d['card_details']['small'] ?? null, $d['title_details']['text'] ?? null, $d, $res->meta);
+    }
+
+    /** "EU" -> "eu". Explains the choices when the region is not known. */
+    private static function region(string $value): string
+    {
+        $region = strtolower(trim($value));
+        if ($region !== 'auto' && !in_array($region, REGIONS, true)) {
+            throw new \InvalidArgumentException("Unknown region \"$value\". Use " . REGION_HELP . '.');
+        }
+        return $region;
     }
 
     // ------------------------------------------------------------ player shortcut
@@ -565,14 +789,15 @@ final class DiscordCard
     ];
 
     /**
-     * Turns rank data into a Discord embed: ['embeds' => [DiscordCard::rankEmbed($rank->data, $history->data)]].
-     * @param array<string, mixed> $rank
-     * @param array<string, mixed>|null $history adds the last RR changes
+     * Turns a rank into a Discord embed: ['embeds' => [DiscordCard::rankEmbed($ugi->rank(...), $ugi->history(...))]].
+     * @param RankInfo|array<string, mixed> $rank also takes the data of getRank()
+     * @param list<HistoryInfo>|array<string, mixed>|null $history adds the last RR changes; also takes the data of getRankHistory()
      * @return array<string, mixed>
      */
-    public static function rankEmbed(array $rank, ?array $history = null, string $locale = 'en'): array
+    public static function rankEmbed(RankInfo|array $rank, ?array $history = null, string $locale = 'en'): array
     {
         [$peak, $act, $last, $record] = self::TEXT[$locale] ?? self::TEXT['en'];
+        $rank = $rank instanceof RankInfo ? $rank->raw : $rank;
         $now = $rank['current_data'];
         $tier = (int)($now['currenttier'] ?? 0);
         $embed = [
@@ -584,7 +809,7 @@ final class DiscordCard
                 ['name' => $act, 'value' => sprintf($record, $now['wins'] ?? 0, $now['games'] ?? 0), 'inline' => true],
             ],
         ];
-        $changes = array_filter(array_column($history['history'] ?? [], 'ranked_rating_earned'), 'is_int');
+        $changes = array_filter(array_is_list($history ?? []) ? array_column($history ?? [], 'change') : array_column($history['history'] ?? [], 'ranked_rating_earned'), 'is_int');
         if ($changes) {
             $embed['fields'][] = ['name' => $last, 'value' => implode('  ', array_map(static fn(int $v): string => $v > 0 ? "+$v" : (string)$v, $changes)), 'inline' => false];
         }

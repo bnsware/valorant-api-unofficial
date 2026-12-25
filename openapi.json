@@ -2,7 +2,7 @@
     "openapi": "3.1.0",
     "info": {
         "title": "ugiAPI",
-        "version": "1.3.0",
+        "version": "1.5.0",
         "description": "REST API for Valorant player data. Endpoints are GET except adding (POST) and removing (DELETE) tracked webhook players. They return `{\"status\":200,\"data\":{...}}`; errors return `{\"status\",\"error\",\"code\",\"request_id\",\"details?\"}` - branch on `code`.\n\nRate limits: per-minute and daily request quota plus a Riot query budget (only uncached lookups count). See https://api.ugilabs.com/docs/ and https://api.ugilabs.com/llms.txt."
     },
     "servers": [
@@ -64,7 +64,7 @@
                         "name": "region",
                         "in": "query",
                         "schema": {
-                            "$ref": "#/components/schemas/Region"
+                            "$ref": "#/components/schemas/PlayerRegion"
                         }
                     },
                     {
@@ -86,6 +86,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -158,7 +161,7 @@
                         "name": "region",
                         "in": "query",
                         "schema": {
-                            "$ref": "#/components/schemas/Region"
+                            "$ref": "#/components/schemas/PlayerRegion"
                         }
                     },
                     {
@@ -179,6 +182,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -245,7 +251,7 @@
                 "description": "Current competitive tier and RR, all-time peak tier and a per-act summary (by_season).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -266,6 +272,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -332,7 +341,7 @@
                 "description": "Same as getRank, looked up by PUUID.",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -350,6 +359,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -416,7 +428,7 @@
                 "description": "Recent competitive updates (RR changes).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -447,6 +459,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -513,7 +528,7 @@
                 "description": "Same as getRankHistory, looked up by PUUID.",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -541,6 +556,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -607,7 +625,7 @@
                 "description": "Recent matches with the player's stats. mode is applied by Riot before size; start pages through Riot's history (each new page costs one Riot query).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -637,6 +655,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -703,7 +724,7 @@
                 "description": "Same as getMatches, looked up by PUUID (name and tag are null).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -730,6 +751,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -796,7 +820,7 @@
                 "description": "Matches kept in the ugiAPI match store (newest first) with a summary over all matching records. Reads only from the database: no Riot query cost except resolving the Riot ID. The store fills up as matches are fetched through ugiAPI; it can have gaps and summary.matches is not a lifetime count.",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -832,6 +856,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -898,7 +925,7 @@
                 "description": "Same as getStoredMatches, by PUUID (no Riot query at all).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -931,6 +958,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -997,7 +1027,7 @@
                 "description": "RR changes stored by ugiAPI (newest first) with a summary. Records accumulate as rank data is requested; matches can be missing. No Riot query cost except resolving the Riot ID.",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -1024,6 +1054,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1090,7 +1123,7 @@
                 "description": "Same as getStoredRankHistory, by PUUID (no Riot query at all).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -1114,6 +1147,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1180,7 +1216,7 @@
                 "description": "Totals per agent and map from stored matches. Not lifetime totals. No Riot query cost except resolving the Riot ID.",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/name"
@@ -1210,6 +1246,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1276,7 +1315,7 @@
                 "description": "Same as getStats, by PUUID (no Riot query at all).",
                 "parameters": [
                     {
-                        "$ref": "#/components/parameters/region"
+                        "$ref": "#/components/parameters/playerRegion"
                     },
                     {
                         "$ref": "#/components/parameters/puuid"
@@ -1303,6 +1342,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1381,7 +1423,7 @@
                         "name": "region",
                         "in": "query",
                         "schema": {
-                            "$ref": "#/components/schemas/Region"
+                            "$ref": "#/components/schemas/PlayerRegion"
                         }
                     }
                 ],
@@ -1394,6 +1436,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1506,6 +1551,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1643,6 +1691,9 @@
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
                             },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
+                            },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
                             },
@@ -1716,6 +1767,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -1890,6 +1944,9 @@
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
                             },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
+                            },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
                             },
@@ -2014,6 +2071,9 @@
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
                             },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
+                            },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
                             },
@@ -2097,7 +2157,7 @@
                                 "type": "object",
                                 "properties": {
                                     "region": {
-                                        "$ref": "#/components/schemas/Region"
+                                        "$ref": "#/components/schemas/PlayerRegion"
                                     },
                                     "puuid": {
                                         "type": "string",
@@ -2211,6 +2271,9 @@
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
                             },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
+                            },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
                             },
@@ -2293,6 +2356,9 @@
                             },
                             "X-Upstream-Cost": {
                                 "$ref": "#/components/headers/XUpstreamCost"
+                            },
+                            "X-Region": {
+                                "$ref": "#/components/headers/XRegion"
                             },
                             "RateLimit": {
                                 "$ref": "#/components/headers/RateLimit"
@@ -2415,6 +2481,14 @@
                 "required": true,
                 "schema": {
                     "$ref": "#/components/schemas/Region"
+                }
+            },
+            "playerRegion": {
+                "name": "region",
+                "in": "path",
+                "required": true,
+                "schema": {
+                    "$ref": "#/components/schemas/PlayerRegion"
                 }
             },
             "name": {
@@ -2560,6 +2634,12 @@
                     "type": "integer"
                 }
             },
+            "XRegion": {
+                "description": "Region found for region=auto",
+                "schema": {
+                    "$ref": "#/components/schemas/Region"
+                }
+            },
             "RateLimit": {
                 "description": "IETF draft: \"minute\";r=..;t=.., \"day\";..., \"riot-minute\";..., \"riot-day\";...",
                 "schema": {
@@ -2617,7 +2697,7 @@
                 }
             },
             "NotFound": {
-                "description": "player_not_found, not_found, endpoint_not_found",
+                "description": "player_not_found, region_not_found, not_found, endpoint_not_found",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -2668,6 +2748,19 @@
                     "br",
                     "latam"
                 ]
+            },
+            "PlayerRegion": {
+                "type": "string",
+                "enum": [
+                    "auto",
+                    "eu",
+                    "na",
+                    "ap",
+                    "kr",
+                    "br",
+                    "latam"
+                ],
+                "description": "auto finds the region from the player's matches. The first lookup of a player can cost up to 4 extra Riot queries; the region is then remembered. The X-Region header says which one was used."
             },
             "Error": {
                 "type": "object",

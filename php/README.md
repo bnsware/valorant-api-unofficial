@@ -15,28 +15,42 @@ No Composer? Copy [`ugiapi.php`](ugiapi.php) into your project and `require` it 
 ```php
 require 'vendor/autoload.php';
 
-use UgiApi\UgiApiException;
-use UgiApi\UgiApi;
+$ugi = new UgiApi\UgiApi('YOUR_API_KEY');
 
-$api = new UgiApi(getenv('UGIAPI_KEY'));
+$rank = $ugi->rank('Name#Tag');
+echo $rank->tier, ' ', $rank->rr, ' RR, peak ', $rank->peak, "\n";
 
-try {
-    $res = $api->player('eu', 'Name#Tag')->rank();
-    echo $res->data['current_data']['currenttierpatched'], ', peak ', $res->data['peak']['tier_patched'] ?? '-', "\n";
-    echo 'cache: ', $res->meta->cache, ', riot queries spent: ', $res->meta->upstreamCost, "\n";
-} catch (UgiApiException $e) {
-    if ($e->errorCode !== 'player_not_found') {
-        throw $e;
-    }
-    echo "No such player\n";
+foreach ($ugi->matches('Name#Tag', size: 5) as $m) {
+    echo "$m->map $m->agent $m->kills/$m->deaths/$m->assists $m->score\n";
 }
 ```
+
+`new UgiApi()` without a key reads the `UGIAPI_KEY` environment variable.
+
+## Simple commands
+
+Each takes `Name#Tag` or a PUUID.
+
+| Command | Gives you | Options |
+| --- | --- | --- |
+| `$ugi->rank($player)` | `tier`, `tierId`, `rr`, `wins`, `games`, `peak`, `icon`, `name`, `tag`, `puuid`, `region` | `force` |
+| `$ugi->history($player)` | a list of `change`, `rr`, `tier`, `map`, `won`, `date`, `matchId` | `size` (1–20), `force` |
+| `$ugi->matches($player)` | a list of `map`, `mode`, `agent`, `kills`, `deaths`, `assists`, `won`, `score`, `headshotPct`, `adr`, `date`, `id` | `size`, `mode`, `start`, `force` |
+| `$ugi->stats($player)` | `total` with `matches`, `wins`, `losses`, `winRate`, `kd`, `headshotPct`, `adr`; the same per entry of `agents` and `maps` | `mode`, `map`, `agent`, `season` |
+| `$ugi->account($player)` | `level`, `card`, `title`, `name`, `tag`, `puuid`, `region` | |
+
+`rank`, `stats` and `account` also carry the full answer in `raw` and limits in `meta`. `won` is `null` for a draw.
+
+**Region:** found for you (`auto`). If you know it, add it: `$ugi->rank('Name#Tag', 'eu')`, or once for all with `new UgiApi('YOUR_API_KEY', region: 'eu')`. Türkiye is `eu`. Each region tried by `auto` costs 1 Riot query, [details here](https://github.com/bnsware/valorant-api-unofficial#do-i-have-to-write-the-region).
 
 ## Options
 
 ```php
+use UgiApi\UgiApi;
+
 new UgiApi(
-    'YOUR_API_KEY',              // from https://api.ugilabs.com/panel/
+    'YOUR_API_KEY',              // from https://api.ugilabs.com/panel/ (default: UGIAPI_KEY environment variable)
+    region: 'auto',              // region for the simple commands
     retries: 2,                  // automatic retries on 429/503 using Retry-After
     maxRetryWait: 10,            // never wait longer than this (seconds); raise it for scripts and cron jobs
     timeout: 15,                 // seconds per request
@@ -45,12 +59,12 @@ new UgiApi(
 );
 ```
 
-## One player
+## Full answers for one player
 
-`$api->player($region, $player)` takes `Name#Tag` or a PUUID and keeps it for you:
+`$ugi->player($region, $player)` returns every field the API sends, as `->data` and `->meta`:
 
 ```php
-$player = $api->player('eu', 'Name#Tag');
+$player = $ugi->player('eu', 'Name#Tag');
 $rank = $player->rank()->data;
 $games = $player->matches(size: 5, mode: 'competitive')->data['matches'];
 ```
@@ -62,14 +76,14 @@ It has `account`, `rank`, `rankHistory`, `matches`, `matchPages`, `storedMatches
 On a website every page load starts from zero, so without a cache every visitor costs a request. Give the client a folder:
 
 ```php
-$api = new UgiApi(getenv('UGIAPI_KEY'), cacheDir: __DIR__ . '/../cache');
+$ugi = new UgiApi('YOUR_API_KEY', cacheDir: __DIR__ . '/../cache');
 ```
 
-Answers are kept as long as the API says they are fresh (`$res->meta->local` is `true` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. Keep the folder **outside your web root**. Your key is never written to it. `force`, webhook calls and your own `etag` skip the cache; `$api->clearCache()` empties it.
+Answers are kept as long as the API says they are fresh (`$rank->meta->local` is `true` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. Keep the folder **outside your web root**. Your key is never written to it. `force`, webhook calls and your own `etag` skip the cache; `$ugi->clearCache()` empties it.
 
-## All methods
+## All endpoints
 
-Every method returns a `Result` with `->data` and `->meta`. Player methods take `$name, $tag` or `puuid:`. Use named arguments for the rest.
+Every method below returns a `Result` with `->data` and `->meta`. Player methods take `$name, $tag` or `puuid:`. Use named arguments for the rest.
 
 | Method | Endpoint | Extra parameters |
 | --- | --- | --- |
@@ -93,13 +107,17 @@ Every method returns a `Result` with `->data` and `->meta`. Player methods take 
 | `removeWebhookPlayer($id)` | `DELETE /v1/webhook/players/{id}` | |
 | `request($path, $query)` | any | low-level escape hatch |
 
-`meta` fields: `local`, `cache`, `age`, `cacheTtl`, `upstreamCost`, `rateLimit`, `daily`, `upstream`, `upstreamDaily` (each `['limit', 'remaining', 'reset']`), `etag`, `notModified`, `requestId`, `retryAfter`, `deprecation`.
+`meta` fields: `region`, `local`, `cache`, `age`, `cacheTtl`, `upstreamCost`, `rateLimit`, `daily`, `upstream`, `upstreamDaily` (each `['limit', 'remaining', 'reset']`), `etag`, `notModified`, `requestId`, `retryAfter`, `deprecation`.
 
 ## Errors
 
-Every failed request throws a `UgiApi\UgiApiException`:
+Every failed request throws a `UgiApi\UgiApiException`. A misspelt region or player throws an `InvalidArgumentException` that says what to write.
 
 ```php
+use UgiApi\UgiApiException;
+
+try {
+    $rank = $ugi->rank('Name#Tag');
 } catch (UgiApiException $e) {
     if ($e->status === 429) {
         echo 'try again in ', $e->retryAfter(), " s\n";
@@ -115,7 +133,7 @@ Use `$e->errorCode`, not `$e->getCode()` (that is the HTTP status). Short waits 
 ```php
 use UgiApi\DiscordCard;
 
-$embed = DiscordCard::rankEmbed($player->rank()->data, $player->rankHistory(size: 5)->data, 'en'); // or 'tr'
+$embed = DiscordCard::rankEmbed($ugi->rank('Name#Tag'), $ugi->history('Name#Tag', size: 5), 'en'); // or 'tr'
 $message = json_encode(['embeds' => [$embed]]);
 ```
 
@@ -124,8 +142,8 @@ $message = json_encode(['embeds' => [$embed]]);
 Manage tracked players from code (Premium):
 
 ```php
-$added = $api->addWebhookPlayer('eu', 'Name', 'Tag', label: 'Main account')->data;
-$api->removeWebhookPlayer($added['id']);
+$added = $ugi->addWebhookPlayer('eu', 'Name', 'Tag', label: 'Main account')->data;
+$ugi->removeWebhookPlayer($added['id']);
 ```
 
 Receive them:

@@ -1,6 +1,8 @@
-// Type definitions for ugiapi 1.4 (ugiAPI v1.3)
+// Type definitions for ugiapi 1.5 (ugiAPI v1.3)
 
 export type Region = 'eu' | 'na' | 'ap' | 'kr' | 'br' | 'latam';
+/** "auto" finds the player's region. Each region it tries counts as one Riot query. */
+export type RegionOrAuto = Region | 'auto';
 export type Mode =
   | 'competitive' | 'unrated' | 'swiftplay' | 'spikerush' | 'deathmatch' | 'teamdeathmatch'
   | 'premier' | 'escalation' | 'replication' | 'snowball' | 'newmap' | 'custom';
@@ -15,6 +17,8 @@ export interface RateLimitItem { q?: number | null; w?: number | null; r?: numbe
 export interface Meta {
   status: number;
   requestId: string | null;
+  /** Region the player was found in, on player endpoints */
+  region: string | null;
   /** "HIT" or "MISS" */
   cache: string | null;
   age: number | null;
@@ -45,7 +49,7 @@ export type ErrorCode =
   | 'bad_request' | 'missing_parameters' | 'invalid_region' | 'invalid_name' | 'invalid_tag' | 'invalid_puuid'
   | 'invalid_match_id' | 'invalid_act' | 'invalid_locale' | 'invalid_mode' | 'invalid_map' | 'invalid_agent'
   | 'invalid_parameter' | 'invalid_body' | 'invalid_crosshair' | 'act_unknown' | 'force_not_allowed' | 'api_key_missing' | 'api_key_invalid' | 'ip_not_allowed'
-  | 'origin_not_allowed' | 'forbidden' | 'tier_locked' | 'limit_reached' | 'already_tracked' | 'player_not_found' | 'not_found' | 'endpoint_not_found' | 'method_not_allowed'
+  | 'origin_not_allowed' | 'forbidden' | 'tier_locked' | 'limit_reached' | 'already_tracked' | 'player_not_found' | 'region_not_found' | 'not_found' | 'endpoint_not_found' | 'method_not_allowed'
   | 'rate_limited' | 'daily_quota_exceeded' | 'user_daily_quota_exceeded' | 'upstream_budget_exceeded'
   | 'upstream_rate_limited' | 'service_unavailable' | 'maintenance' | (string & {});
 
@@ -62,7 +66,10 @@ export interface RequestOptions { etag?: string; signal?: AbortSignal }
 type PlayerRef = { name: string; tag: string; puuid?: never } | { puuid: string; name?: never; tag?: never };
 
 export interface ClientOptions {
+  /** Default: the UGIAPI_KEY environment variable */
   apiKey?: string;
+  /** Region for rank(), matches(), stats()... (default "auto") */
+  region?: RegionOrAuto;
   baseUrl?: string;
   retries?: number;
   maxRetryWait?: number;
@@ -367,23 +374,84 @@ export interface Leaderboard {
   }>;
 }
 
+// ------------------------------------------------------------------ simple use
+export interface SimpleOptions { region?: RegionOrAuto; signal?: AbortSignal }
+
+export interface RankInfo {
+  name: string | null; tag: string | null; puuid: string; region: string;
+  /** For example "Ascendant 1" */
+  tier: string;
+  tierId: number;
+  rr: number | null;
+  wins: number | null; games: number | null;
+  peak: string | null;
+  icon: string | null;
+  /** The full answer */
+  readonly raw: Rank;
+  readonly meta: Meta;
+}
+export interface HistoryInfo {
+  matchId: string; map: string | null;
+  /** RR won or lost */
+  change: number | null;
+  /** RR after the match */
+  rr: number | null;
+  tier: string; won: boolean | null; date: string | null;
+}
+export interface MatchInfo {
+  id: string; map: string | null; mode: string | null; date: string | null; agent: string | null;
+  kills: number | null; deaths: number | null; assists: number | null;
+  /** null for a draw and for modes without teams */
+  won: boolean | null;
+  /** "13-9", own team first */
+  score: string | null;
+  headshotPct: number | null; adr: number | null;
+}
+export interface TotalsInfo {
+  matches: number; wins: number; losses: number; winRate: number | null;
+  kills: number; deaths: number; assists: number; kd: number | null; headshotPct: number | null; adr: number | null;
+}
+export interface StatsInfo extends TotalsInfo {
+  name: string | null; tag: string | null; region: string;
+  agents: Array<TotalsInfo & { name: string | null }>;
+  maps: Array<TotalsInfo & { name: string | null }>;
+  readonly raw: PlayerStats;
+  readonly meta: Meta;
+}
+export interface AccountInfo {
+  name: string | null; tag: string | null; puuid: string; region: string; level: number | null;
+  /** Image address */
+  card: string | null;
+  title: string | null;
+  readonly raw: Account;
+  readonly meta: Meta;
+}
+
 // ------------------------------------------------------------------ client
 export declare class UgiApi {
-  constructor(options?: ClientOptions);
+  constructor(options?: string | ClientOptions);
+
+  /** `(await ugi.rank('Name#Tag')).tier` */
+  rank(player: string | { name: string; tag: string } | { puuid: string }, o?: SimpleOptions & { force?: boolean }): Promise<RankInfo>;
+  history(player: string | { name: string; tag: string } | { puuid: string }, o?: SimpleOptions & { size?: number; force?: boolean }): Promise<HistoryInfo[]>;
+  matches(player: string | { name: string; tag: string } | { puuid: string }, o?: SimpleOptions & { size?: number; mode?: Mode; start?: number; force?: boolean }): Promise<MatchInfo[]>;
+  stats(player: string | { name: string; tag: string } | { puuid: string }, o?: SimpleOptions & { mode?: Mode; map?: string; agent?: string; season?: string }): Promise<StatsInfo>;
+  account(player: string | { name: string; tag: string } | { puuid: string }, o?: SimpleOptions): Promise<AccountInfo>;
+
   request<T = unknown>(path: string, query?: Record<string, unknown>, options?: RequestOptions & { method?: string; body?: unknown; raw?: boolean }): Promise<Result<T>>;
 
   /** `api.player('eu', 'Name#Tag').rank()`; also takes a PUUID */
-  player(region: Region, player: string | { name: string; tag: string } | { puuid: string }): Player;
+  player(region: RegionOrAuto, player: string | { name: string; tag: string } | { puuid: string }): Player;
   clearCache(): void;
 
-  getAccount(p: PlayerRef & { region?: Region; enrich?: boolean } & RequestOptions): Promise<Result<Account>>;
-  getRank(p: PlayerRef & { region: Region; force?: boolean } & RequestOptions): Promise<Result<Rank>>;
-  getRankHistory(p: PlayerRef & { region: Region; size?: number; force?: boolean } & RequestOptions): Promise<Result<RankHistory>>;
-  getMatches(p: PlayerRef & { region: Region; size?: number; mode?: Mode; start?: number; force?: boolean } & RequestOptions): Promise<Result<MatchList>>;
-  matchPages(p: PlayerRef & { region: Region; size?: number; mode?: Mode; start?: number; maxPages?: number }): AsyncGenerator<Result<MatchList>, void, unknown>;
-  getStoredMatches(p: PlayerRef & { region: Region; mode?: Mode; map?: string; agent?: string; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredMatches>>;
-  getStoredRankHistory(p: PlayerRef & { region: Region; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredRankHistory>>;
-  getStats(p: PlayerRef & { region: Region; mode?: Mode; map?: string; agent?: string; season?: string } & RequestOptions): Promise<Result<PlayerStats>>;
+  getAccount(p: PlayerRef & { region?: RegionOrAuto; enrich?: boolean } & RequestOptions): Promise<Result<Account>>;
+  getRank(p: PlayerRef & { region: RegionOrAuto; force?: boolean } & RequestOptions): Promise<Result<Rank>>;
+  getRankHistory(p: PlayerRef & { region: RegionOrAuto; size?: number; force?: boolean } & RequestOptions): Promise<Result<RankHistory>>;
+  getMatches(p: PlayerRef & { region: RegionOrAuto; size?: number; mode?: Mode; start?: number; force?: boolean } & RequestOptions): Promise<Result<MatchList>>;
+  matchPages(p: PlayerRef & { region: RegionOrAuto; size?: number; mode?: Mode; start?: number; maxPages?: number }): AsyncGenerator<Result<MatchList>, void, unknown>;
+  getStoredMatches(p: PlayerRef & { region: RegionOrAuto; mode?: Mode; map?: string; agent?: string; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredMatches>>;
+  getStoredRankHistory(p: PlayerRef & { region: RegionOrAuto; season?: string; size?: number; page?: number } & RequestOptions): Promise<Result<StoredRankHistory>>;
+  getStats(p: PlayerRef & { region: RegionOrAuto; mode?: Mode; map?: string; agent?: string; season?: string } & RequestOptions): Promise<Result<PlayerStats>>;
   getMatch(p: { matchId: string; region?: Region } & RequestOptions): Promise<Result<MatchDetail>>;
   getLeaderboard(p: { region: Region; actId?: string; size?: number; start?: number; search?: string } & RequestOptions): Promise<Result<Leaderboard>>;
   getContent(p?: { locale?: Locale } & RequestOptions): Promise<Result<Record<string, unknown>>>;
@@ -392,12 +460,12 @@ export declare class UgiApi {
   getCrosshair(p: { code: string; size?: number; format?: 'png' | 'svg' } & RequestOptions): Promise<Result<Uint8Array>>;
   getWebhook(p?: { signal?: AbortSignal }): Promise<Result<WebhookStatus>>;
   getWebhookPlayers(p?: { signal?: AbortSignal }): Promise<Result<{ count: number; limit: number; players: TrackedPlayer[] }>>;
-  addWebhookPlayer(p: PlayerRef & { region: Region; label?: string; signal?: AbortSignal }): Promise<Result<TrackedPlayer>>;
+  addWebhookPlayer(p: PlayerRef & { region: RegionOrAuto; label?: string; signal?: AbortSignal }): Promise<Result<TrackedPlayer>>;
   removeWebhookPlayer(p: { id: number; signal?: AbortSignal }): Promise<Result<{ id: number; removed: boolean }>>;
 }
 
 export declare class Player {
-  readonly region: Region;
+  readonly region: RegionOrAuto;
   name: string | null;
   tag: string | null;
   puuid: string | null;
@@ -422,7 +490,7 @@ export interface DiscordEmbed {
   fields: Array<{ name: string; value: string; inline: boolean }>;
   thumbnail?: { url: string };
 }
-export declare function rankEmbed(rank: Rank, options?: { history?: RankHistory; locale?: 'en' | 'tr' }): DiscordEmbed;
+export declare function rankEmbed(rank: Rank | RankInfo, options?: { history?: RankHistory | HistoryInfo[]; locale?: 'en' | 'tr' }): DiscordEmbed;
 
 export type WebhookEventType = 'match.new' | 'rank.changed' | 'account.level_changed' | 'webhook.test';
 export interface WebhookEvent {

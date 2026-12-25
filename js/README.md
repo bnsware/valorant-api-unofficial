@@ -11,25 +11,42 @@ npm install ugiapi
 ```
 
 ```js
-import { UgiApi, UgiApiError } from 'ugiapi';
+import { UgiApi } from 'ugiapi';
 
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
+const ugi = new UgiApi('YOUR_API_KEY');
 
-try {
-  const { data, meta } = await api.player('eu', 'Name#Tag').rank();
-  console.log(data.current_data.currenttierpatched, data.peak?.tier_patched);
-  console.log('cache:', meta.cache, 'riot queries spent:', meta.upstreamCost);
-} catch (e) {
-  if (e instanceof UgiApiError && e.code === 'player_not_found') console.log('No such player');
-  else throw e;
+const rank = await ugi.rank('Name#Tag');
+console.log(rank.tier, rank.rr, 'peak', rank.peak);
+
+for (const m of await ugi.matches('Name#Tag', { size: 5 })) {
+  console.log(m.map, m.agent, `${m.kills}/${m.deaths}/${m.assists}`, m.score);
 }
 ```
+
+`new UgiApi()` without a key reads the `UGIAPI_KEY` environment variable.
+
+## Simple commands
+
+Each takes `Name#Tag` or a PUUID.
+
+| Command | Gives you | Options |
+| --- | --- | --- |
+| `ugi.rank(player)` | `tier`, `tierId`, `rr`, `wins`, `games`, `peak`, `icon`, `name`, `tag`, `puuid`, `region` | `force` |
+| `ugi.history(player)` | a list of `change`, `rr`, `tier`, `map`, `won`, `date`, `matchId` | `size` (1–20), `force` |
+| `ugi.matches(player)` | a list of `map`, `mode`, `agent`, `kills`, `deaths`, `assists`, `won`, `score`, `headshotPct`, `adr`, `date`, `id` | `size`, `mode`, `start`, `force` |
+| `ugi.stats(player)` | `matches`, `wins`, `losses`, `winRate`, `kd`, `headshotPct`, `adr`, plus the same per entry of `agents` and `maps` | `mode`, `map`, `agent`, `season` |
+| `ugi.account(player)` | `level`, `card`, `title`, `name`, `tag`, `puuid`, `region` | |
+
+`rank`, `stats` and `account` also carry the full answer in `raw` and limits in `meta`. `won` is `null` for a draw.
+
+**Region:** found for you (`auto`). If you know it, add it: `ugi.rank('Name#Tag', { region: 'eu' })`, or once for all with `new UgiApi({ apiKey, region: 'eu' })`. Türkiye is `eu`. Each region tried by `auto` costs 1 Riot query, [details here](https://github.com/bnsware/valorant-api-unofficial#do-i-have-to-write-the-region).
 
 ## Options
 
 ```js
 new UgiApi({
-  apiKey: 'YOUR_API_KEY',   // from https://api.ugilabs.com/panel/
+  apiKey: 'YOUR_API_KEY',   // from https://api.ugilabs.com/panel/ (default: UGIAPI_KEY environment variable)
+  region: 'auto',           // region for the simple commands
   retries: 2,               // automatic retries on 429/503 using Retry-After
   maxRetryWait: 60,         // never wait longer than this (seconds)
   timeout: 15000,           // ms per request
@@ -43,12 +60,12 @@ new UgiApi({
 
 > Do not ship your key to browsers. In a web app, call the API from your server.
 
-## One player
+## Full answers for one player
 
-`api.player(region, player)` takes `Name#Tag` or a PUUID and keeps it for you:
+`ugi.player(region, player)` returns every field the API sends, as `{ data, meta }`:
 
 ```js
-const player = api.player('eu', 'Name#Tag');
+const player = ugi.player('eu', 'Name#Tag');
 const { data: rank } = await player.rank();
 const { data: games } = await player.matches({ size: 5, mode: 'competitive' });
 ```
@@ -60,30 +77,30 @@ It has `account`, `rank`, `rankHistory`, `matches`, `matchPages`, `storedMatches
 Ask for as many as you like; the client sends five at a time and waits when the minute is used up:
 
 ```js
-const ranks = await Promise.all(list.map((id) => api.player('eu', id).rank()));
+const ranks = await Promise.all(list.map((id) => ugi.rank(id)));
 ```
 
 ## Cache
 
 ```js
-const api = new UgiApi({ apiKey, cache: true });
+const ugi = new UgiApi({ apiKey, cache: true });
 ```
 
-Answers stay in memory as long as the API says they are fresh (`meta.local` is `true` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. `force`, webhook calls and your own `etag` skip the cache; `api.clearCache()` empties it.
+Answers stay in memory as long as the API says they are fresh (`meta.local` is `true` when no request was sent). After that the ETag is checked, so unchanged data is not downloaded again. `force`, webhook calls and your own `etag` skip the cache; `ugi.clearCache()` empties it.
 
 ## Discord card
 
 ```js
 import { rankEmbed } from 'ugiapi';
 
-const { data: rank } = await player.rank();
-const { data: history } = await player.rankHistory({ size: 5 });
+const rank = await ugi.rank('Name#Tag');
+const history = await ugi.history('Name#Tag', { size: 5 });
 await interaction.reply({ embeds: [rankEmbed(rank, { history, locale: 'en' })] }); // or 'tr'
 ```
 
-## All methods
+## All endpoints
 
-Every method takes one object and returns `Promise<{ data, meta }>`. Player methods accept either `{ name, tag }` or `{ puuid }`. All of them also accept `etag` and `signal` (AbortSignal).
+Every method below takes one object and returns `Promise<{ data, meta }>`. Player methods accept either `{ name, tag }` or `{ puuid }`. All of them also accept `etag` and `signal` (AbortSignal).
 
 | Method | Endpoint | Extra parameters |
 | --- | --- | --- |
@@ -111,6 +128,7 @@ Every method takes one object and returns `Promise<{ data, meta }>`. Player meth
 
 | Field | Meaning |
 | --- | --- |
+| `region` | Region the player was found in with `auto` |
 | `local` | `true` when the answer came from this client's memory |
 | `cache`, `age`, `cacheTtl` | `HIT`/`MISS`, age of the data, seconds still fresh for your plan |
 | `upstreamCost` | Riot queries this call spent (`0` = cache) |
@@ -123,7 +141,7 @@ Every method takes one object and returns `Promise<{ data, meta }>`. Player meth
 ## Pagination
 
 ```js
-for await (const { data } of api.matchPages({ region: 'eu', name: 'Name', tag: 'Tag', mode: 'competitive', size: 10, maxPages: 3 })) {
+for await (const { data } of ugi.matchPages({ region: 'eu', name: 'Name', tag: 'Tag', mode: 'competitive', size: 10, maxPages: 3 })) {
   for (const m of data.matches) console.log(m.match_id, m.player?.combat?.adr);
 }
 ```
@@ -132,11 +150,11 @@ Each new page costs Riot queries. For long-term stats, prefer `getStoredMatches`
 
 ## Errors
 
-Every failed request throws a `UgiApiError`:
+Every failed request throws a `UgiApiError` (import it from `ugiapi`). A misspelt region or player throws a `TypeError` that says what to write.
 
 ```js
 try {
-  await api.getRank({ region: 'eu', name: 'Name', tag: 'Tag' });
+  const rank = await ugi.rank('Name#Tag');
 } catch (e) {
   if (!(e instanceof UgiApiError)) throw e;      // network problem or a bug
   if (e.code === 'player_not_found') return null;
@@ -150,8 +168,8 @@ Short waits are handled for you: the client retries `429` and `503` up to `retri
 ## Agent and map stats
 
 ```js
-const { data } = await api.getStats({ region: 'eu', name: 'Name', tag: 'Tag', mode: 'competitive' });
-for (const s of data.agents) console.log(s.agent.name, s.matches, `${s.win_pct}%`, s.kd);
+const stats = await ugi.stats('Name#Tag', { mode: 'competitive' });
+for (const a of stats.agents) console.log(a.name, a.matches, `${a.winRate}%`, a.kd);
 ```
 
 These totals come from matches stored by ugiAPI, not from the player's whole history.
@@ -161,7 +179,7 @@ These totals come from matches stored by ugiAPI, not from the player's whole his
 ```js
 import { writeFile } from 'node:fs/promises';
 
-const { data } = await api.getCrosshair({ code: '0;P;c;5;h;0', size: 256 });
+const { data } = await ugi.getCrosshair({ code: '0;P;c;5;h;0', size: 256 });
 await writeFile('crosshair.png', data);
 ```
 
@@ -170,8 +188,8 @@ await writeFile('crosshair.png', data);
 Manage tracked players from code (Premium):
 
 ```js
-const { data: added } = await api.addWebhookPlayer({ region: 'eu', name: 'Name', tag: 'Tag', label: 'Main account' });
-await api.removeWebhookPlayer({ id: added.id });
+const { data: added } = await ugi.addWebhookPlayer({ region: 'eu', name: 'Name', tag: 'Tag', label: 'Main account' });
+await ugi.removeWebhookPlayer({ id: added.id });
 ```
 
 Receive them. The signature is checked, repeats are skipped and the answer is sent in time:

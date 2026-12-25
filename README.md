@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://api.ugilabs.com/changelog"><img alt="API version 1.3.0" src="https://img.shields.io/badge/API-v1.3.0-FF4D64?style=flat-square"></a>
+  <a href="https://api.ugilabs.com/changelog"><img alt="API version 1.5.0" src="https://img.shields.io/badge/API-v1.5.0-FF4D64?style=flat-square"></a>
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
   <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
@@ -53,7 +53,7 @@ This repository holds the **open-source clients** for [ugiAPI](https://api.ugila
 
 **1. Create a key.** Sign in to the [developer panel](https://api.ugilabs.com/panel/) with Discord and create an API key. You can lock it to your server's IP addresses or your site's origins.
 
-**2. Install the client and ask for a rank.** Pick your language, put your key in the `UGIAPI_KEY` environment variable and replace `Name#Tag` with a Riot ID.
+**2. Install the client and ask for a rank.** Pick your language, write your key in place of `YOUR_API_KEY` and a Riot ID in place of `Name#Tag`.
 
 **JavaScript / TypeScript** · [npm](https://www.npmjs.com/package/ugiapi)
 
@@ -64,9 +64,10 @@ npm install ugiapi
 ```js
 import { UgiApi } from 'ugiapi';
 
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data } = await api.player('eu', 'Name#Tag').rank();
-console.log(data.current_data.currenttierpatched);
+const ugi = new UgiApi('YOUR_API_KEY');
+const rank = await ugi.rank('Name#Tag');
+
+console.log(rank.tier, rank.rr);   // Ascendant 1 47
 ```
 
 **Python** · [PyPI](https://pypi.org/project/ugiapi/)
@@ -76,11 +77,12 @@ pip install ugiapi
 ```
 
 ```python
-import os
 from ugiapi import UgiApi
 
-api = UgiApi(os.environ["UGIAPI_KEY"])
-print(api.player("eu", "Name#Tag").rank().data["current_data"]["currenttierpatched"])
+ugi = UgiApi("YOUR_API_KEY")
+rank = ugi.rank("Name#Tag")
+
+print(rank.tier, rank.rr)   # Ascendant 1 47
 ```
 
 **PHP** · [Packagist](https://packagist.org/packages/bnsware/ugiapi)
@@ -92,11 +94,38 @@ composer require bnsware/ugiapi
 ```php
 require 'vendor/autoload.php';
 
-$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
-echo $api->player('eu', 'Name#Tag')->rank()->data['current_data']['currenttierpatched'];
+$ugi = new UgiApi\UgiApi('YOUR_API_KEY');
+$rank = $ugi->rank('Name#Tag');
+
+echo $rank->tier, ' ', $rank->rr;   // Ascendant 1 47
 ```
 
-The clients encode names, retry and respect your limits for you. More in [Clients](#clients).
+That is all. The other commands work the same way:
+
+| Command | Gives you |
+| --- | --- |
+| `rank` | Tier, RR, wins this act, peak rank |
+| `history` | RR won and lost in the last games |
+| `matches` | Last matches: map, agent, K/D/A, score |
+| `stats` | Win rate, K/D, most played agents and maps |
+| `account` | Level, player card, title |
+
+Sharing your code? Do not write the key in it: put it in the `UGIAPI_KEY` environment variable and leave the brackets empty (`new UgiApi()`, `UgiApi()`).
+
+### Do I have to write the region?
+
+No. Leave it out and ugiAPI finds the player's region (`auto`). Write it if you know it, the first request is then cheaper and faster: `ugi.rank('Name#Tag', { region: 'eu' })` (in Python and PHP `ugi.rank("Name#Tag", "eu")`).
+
+| Region | For players in |
+| --- | --- |
+| `eu` | Europe, **Türkiye**, Middle East, Africa, Russia |
+| `na` | North America |
+| `ap` | Asia Pacific, Japan, India, Australia |
+| `kr` | Korea |
+| `br` | Brazil |
+| `latam` | Latin America |
+
+**What does `auto` cost?** Regions are tried in the order `eu`, `na`, `ap`, `kr`, and each one tried takes 1 query from your Riot query budget: 4 if the player is found in the fourth. The region found is remembered for 30 days, so later requests spend nothing on the search. Players from Brazil and Latin America are reported as `na`, they share its servers. If the player has no matches in any region you get `region_not_found`; write the region yourself then.
 
 **Another language?** It is a plain HTTPS API, so any HTTP tool works:
 
@@ -105,7 +134,7 @@ curl "https://api.ugilabs.com/v1/rank/eu/Name/Tag" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
-**3. Read the answer.** Successful responses put the result in `data`, and the clients give you the same `data`:
+**3. Calling the API without a client?** Successful responses put the result in `data`:
 
 ```jsonc
 {
@@ -149,7 +178,7 @@ curl "https://api.ugilabs.com/v1/rank/eu/Name/Tag" \
 
 ## All endpoints
 
-Base URL `https://api.ugilabs.com`. Regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`. URL-encode names (`Some%20Player`); the clients do it for you.
+Base URL `https://api.ugilabs.com`. Regions: `eu`, `na`, `ap`, `kr`, `br`, `latam`, or `auto` on player endpoints ([what it costs](#do-i-have-to-write-the-region)). URL-encode names (`Some%20Player`); the clients do it for you.
 
 **Player**
 
@@ -203,36 +232,16 @@ Every field is described in the [documentation](https://api.ugilabs.com/docs/) a
 | Install | `npm install ugiapi` | `pip install ugiapi` | `composer require bnsware/ugiapi` |
 | Guide | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
+The short commands give you the fields people need most. The full answer is in `raw` and your remaining limits are in `meta`:
+
 ```js
-import { UgiApi } from 'ugiapi';
+const rank = await ugi.rank('Name#Tag');
 
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data, meta } = await api.player('eu', 'Name#Tag').rank();
-
-console.log(data.current_data.currenttierpatched, data.current_data.ranking_in_tier, 'RR');
-console.log('requests left this minute:', meta.rateLimit.remaining);
+rank.raw.by_season;               // every field, as in the docs
+rank.meta.rateLimit.remaining;    // requests left this minute
 ```
 
-```python
-import os
-from ugiapi import UgiApi
-
-api = UgiApi(os.environ["UGIAPI_KEY"])
-res = api.player("eu", "Name#Tag").rank()
-
-print(res.data["current_data"]["currenttierpatched"], res.data["current_data"]["ranking_in_tier"], "RR")
-print("requests left this minute:", res.meta.rate_limit.remaining)
-```
-
-```php
-require 'vendor/autoload.php';
-
-$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
-$res = $api->player('eu', 'Name#Tag')->rank();
-
-echo $res->data['current_data']['currenttierpatched'], ' ', $res->data['current_data']['ranking_in_tier'], " RR\n";
-echo 'requests left this minute: ', $res->meta->rateLimit['remaining'], "\n";
-```
+Every endpoint also has a full command (`getMatch`, `getLeaderboard`, `getStoredMatches`…), listed in the guides.
 
 All three cover every endpoint and do the tedious parts for you:
 
@@ -296,6 +305,7 @@ Current numbers and data freshness for each plan are in the [live table](https:/
 | `X-Cache`, `Age`, `X-Cache-TTL` | `HIT` or `MISS`, age in seconds, seconds it still counts as fresh |
 | `RateLimit`, `RateLimit-Policy` | The same limits in the IETF draft format |
 | `Retry-After` | Seconds to wait before trying again |
+| `X-Region` | The region found when you asked with `auto` |
 | `X-Request-Id` | Include it when you ask for help |
 
 ## Errors
@@ -311,7 +321,7 @@ Check `code` in your program. The `error` text is for people and may change.
 | 400 | Something in the request is wrong | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `invalid_body`, `invalid_crosshair`, `act_unknown`, `force_not_allowed` |
 | 401 | The key is missing or not valid | `api_key_missing`, `api_key_invalid` |
 | 403 | The key may not do this | `ip_not_allowed`, `origin_not_allowed`, `forbidden`, `tier_locked` |
-| 404 | Nothing found | `player_not_found`, `not_found`, `endpoint_not_found` |
+| 404 | Nothing found | `player_not_found`, `region_not_found`, `not_found`, `endpoint_not_found` |
 | 405 | Wrong HTTP method | `method_not_allowed` |
 | 409 | Webhook player conflict | `limit_reached`, `already_tracked` |
 | 414 | The address is too long | `bad_request` |

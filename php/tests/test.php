@@ -155,6 +155,41 @@ test('rank embed', function () {
     $u = DiscordCard::rankEmbed(['name' => null, 'tag' => null, 'peak' => null, 'current_data' => ['currenttier' => 0, 'currenttierpatched' => 'Unranked']], locale: 'tr');
     same(['**Unranked**', '0 galibiyet / 0 maç'], [$u['description'], $u['fields'][1]['value']]);
 });
+test('simple use: auto region and short names', function () use ($ok) {
+    $rank = ['name' => 'A_b', 'tag' => 'T', 'puuid' => 'p', 'peak' => ['tier_patched' => 'Immortal 1'], 'current_data' => ['currenttier' => 21, 'currenttierpatched' => 'Ascendant 1', 'ranking_in_tier' => 47, 'wins' => 31, 'games' => 58, 'tier_details' => ['icon' => 'i']]];
+    $totals = ['matches' => 2, 'wins' => 1, 'losses' => 1, 'win_pct' => 50, 'kills' => 30, 'deaths' => 20, 'assists' => 5, 'kd' => 1.5, 'headshot_pct' => null, 'adr' => 140];
+    $me = ['team' => 'Blue', 'character_details' => ['name' => 'Jett'], 'stats' => ['kills' => 20, 'deaths' => 10, 'assists' => 3], 'combat' => ['headshot_pct' => 30, 'adr' => 150.5]];
+    $team = static fn(bool $won, int $rounds): array => ['won' => $won, 'rounds_won' => $rounds];
+    $ugi = fake([
+        $ok($rank, ['x-region' => 'eu']),
+        $ok(['history' => [['match_id' => 'm', 'map_details' => ['name' => 'Ascent'], 'ranked_rating_earned' => 20, 'ranked_rating_after_update' => 47], ['match_id' => 'n', 'ranked_rating_earned' => -15]]]),
+        $ok(['matches' => [
+            ['match_id' => 'm', 'map_details' => ['name' => 'Ascent'], 'player' => $me, 'teams' => ['Blue' => $team(true, 13), 'Red' => $team(false, 9)]],
+            ['match_id' => 'n', 'player' => $me, 'teams' => ['Blue' => $team(false, 14), 'Red' => $team(false, 14)]],
+            ['match_id' => 'o', 'player' => null, 'teams' => []]]]),
+        $ok(['name' => 'A', 'tag' => 'T', 'region' => 'eu', 'summary' => $totals, 'agents' => [['agent' => ['name' => 'Jett']] + $totals], 'maps' => [['map' => ['name' => 'Ascent']] + $totals]]),
+        $ok(['name' => 'A', 'tag' => 'T', 'puuid' => 'p', 'account_level' => 99, 'card_details' => ['small' => 's'], 'title_details' => null]),
+    ], $calls);
+    $r = $ugi->rank('A_b#T');
+    same(['Ascendant 1', 21, 47, 'Immortal 1', 'eu', 31], [$r->tier, $r->tierId, $r->rr, $r->peak, $r->region, $r->raw['current_data']['wins']]);
+    $history = $ugi->history('A#T', size: 2);
+    same(['Ascent', 20, 47], [$history[0]->map, $history[0]->change, $history[0]->rr]);
+    [$won, $draw, $none] = $ugi->matches('A#T', 'EU', size: 3);
+    same(['Ascent', 'Jett', 20, true, '13-9', 150.5], [$won->map, $won->agent, $won->kills, $won->won, $won->score, $won->adr]);
+    same([null, '14-14', null, null], [$draw->won, $draw->score, $none->won, $none->kills]);
+    $stats = $ugi->stats('A#T', mode: 'competitive');
+    same([50.0, 'Jett', 1.5], [$stats->total->winRate, $stats->agents[0]->name, $stats->maps[0]->kd]);
+    $account = $ugi->account('A#T', 'eu');
+    same([99, 's', null, 'eu'], [$account->level, $account->card, $account->title, $account->region]);
+    same(['/rank/auto/A_b/T', '/rank-history/auto/A/T?size=2', '/matches/eu/A/T?size=3', '/stats/auto/A/T?mode=competitive', '/account/A/T?region=eu'], array_column($calls, 'url'));
+    $e = DiscordCard::rankEmbed($r, $history);
+    same(['**Ascendant 1** · 47 RR', '+20  -15'], [$e['description'], $e['fields'][2]['value']]);
+});
+test('simple use: mistakes are explained before any request', function () {
+    same(true, str_contains(thrown(InvalidArgumentException::class, fn() => (new UgiApi('K'))->rank('A#T', 'tr'))->getMessage(), 'eu (Europe, Türkiye)'));
+    thrown(InvalidArgumentException::class, fn() => (new UgiApi('K'))->rank('A'));
+    thrown(InvalidArgumentException::class, fn() => new UgiApi('K', region: 'xx'));
+});
 test('verifies webhook signatures', function () {
     $secret = 'whsec_test';
     $body = '{"event":"webhook.test"}';

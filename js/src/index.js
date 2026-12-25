@@ -2,10 +2,11 @@
 // Zero dependencies. Works in Node.js 18+, Deno, Bun and modern browsers.
 
 const DEFAULT_BASE_URL = 'https://api.ugilabs.com';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const RETRYABLE_CODES = new Set(['rate_limited', 'upstream_rate_limited', 'upstream_budget_exceeded', 'service_unavailable', 'maintenance']);
 
 export const REGIONS = Object.freeze(['eu', 'na', 'ap', 'kr', 'br', 'latam']);
+const REGION_HELP = 'eu (Europe, Türkiye), na (North America), ap (Asia Pacific), kr (Korea), br (Brazil), latam (Latin America) or auto';
 export const MODES = Object.freeze([
   'competitive', 'unrated', 'swiftplay', 'spikerush', 'deathmatch', 'teamdeathmatch',
   'premier', 'escalation', 'replication', 'snowball', 'newmap', 'custom',
@@ -59,6 +60,7 @@ function readMeta(res) {
   return {
     status: res.status,
     requestId: h('x-request-id'),
+    region: h('x-region'),
     cache: h('x-cache'),
     age: num(h('age')),
     cacheTtl: num(h('x-cache-ttl')),
@@ -103,6 +105,50 @@ export function parsePlayer(value) {
     if (at > 0 && at < text.length - 1) return { name: text.slice(0, at).trim(), tag: text.slice(at + 1).trim() };
   }
   throw new TypeError('Pass a player as "Name#Tag", a PUUID, { name, tag } or { puuid }.');
+}
+
+/** "EU" -> "eu". Explains the choices when the region is not known. */
+function parseRegion(value) {
+  const region = String(value ?? '').trim().toLowerCase();
+  if (region === 'auto' || REGIONS.includes(region)) return region;
+  throw new TypeError(`Unknown region "${value}". Use ${REGION_HELP}.`);
+}
+
+function envKey() {
+  try { return globalThis.process?.env?.UGIAPI_KEY; } catch { return undefined; }
+}
+
+/** Adds the full answer without filling console.log() and JSON with it. */
+function withRaw(info, { data, meta }) {
+  return Object.defineProperties(info, { raw: { value: data }, meta: { value: meta } });
+}
+
+function totals(s) {
+  return {
+    matches: s.matches, wins: s.wins, losses: s.losses, winRate: s.win_pct,
+    kills: s.kills, deaths: s.deaths, assists: s.assists, kd: s.kd, headshotPct: s.headshot_pct, adr: s.adr,
+  };
+}
+
+function matchInfo(m) {
+  const me = m.player;
+  const own = m.teams?.[me?.team];
+  const other = own && Object.entries(m.teams).find(([id]) => id !== me.team)?.[1];
+  const draw = other && own.rounds_won === other.rounds_won;
+  return {
+    id: m.match_id,
+    map: m.map_details?.name ?? m.map ?? null,
+    mode: m.game_mode ?? null,
+    date: m.game_start ?? null,
+    agent: me?.character_details?.name ?? null,
+    kills: me?.stats?.kills ?? null,
+    deaths: me?.stats?.deaths ?? null,
+    assists: me?.stats?.assists ?? null,
+    won: own && !draw ? own.won : null,
+    score: other ? `${own.rounds_won}-${other.rounds_won}` : null,
+    headshotPct: me?.combat?.headshot_pct ?? null,
+    adr: me?.combat?.adr ?? null,
+  };
 }
 
 /** Resolves with `promise`, or rejects as soon as `signal` aborts. */
@@ -158,8 +204,10 @@ class Pacer {
 
 export class UgiApi {
   /**
-   * @param {object} options
-   * @param {string} options.apiKey      Your key from https://api.ugilabs.com/panel/
+   * `new UgiApi('YOUR_API_KEY')`, or an object with options.
+   * @param {string|object} [options]
+   * @param {string} [options.apiKey]    Your key from https://api.ugilabs.com/panel/ (default: UGIAPI_KEY environment variable)
+   * @param {string} [options.region]    Region for rank(), matches(), stats()... (default "auto")
    * @param {string} [options.baseUrl]   Defaults to https://api.ugilabs.com
    * @param {number} [options.retries]   Automatic retries on 429/503 with Retry-After (default 2)
    * @param {number} [options.maxRetryWait] Longest Retry-After (seconds) we are willing to wait (default 60)
@@ -171,8 +219,10 @@ export class UgiApi {
    * @param {string} [options.userAgent] Extra User-Agent (Node only; browsers ignore it)
    * @param {typeof fetch} [options.fetch] Custom fetch implementation
    */
-  constructor({ apiKey, baseUrl = DEFAULT_BASE_URL, retries = 2, maxRetryWait = 60, timeout = 15000, concurrency = 5, pace = retries > 0, cache = false, userAgent, fetch: fetchImpl } = {}) {
+  constructor(options = {}) {
+    const { apiKey = envKey(), region = 'auto', baseUrl = DEFAULT_BASE_URL, retries = 2, maxRetryWait = 60, timeout = 15000, concurrency = 5, pace = retries > 0, cache = false, userAgent, fetch: fetchImpl } = typeof options === 'string' ? { apiKey: options } : options;
     this.apiKey = apiKey || null;
+    this.region = parseRegion(region);
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.retries = retries;
     this.maxRetryWait = maxRetryWait;
@@ -281,6 +331,60 @@ export class UgiApi {
       }
       throw err;
     }
+  }
+
+  // ---------------------------------------------------------------- Simple use
+  // Every method takes "Name#Tag" or a PUUID, and an optional { region }.
+  _ask(method, player, { region = this.region, ...options } = {}) {
+    return this[method]({ ...options, region: parseRegion(region), ...parsePlayer(player) });
+  }
+
+  /** `const rank = await ugi.rank('Name#Tag'); rank.tier; rank.rr` */
+  async rank(player, options = {}) {
+    const res = await this._ask('getRank', player, options);
+    const now = res.data.current_data;
+    return withRaw({
+      name: res.data.name, tag: res.data.tag, puuid: res.data.puuid,
+      region: res.meta.region ?? options.region ?? this.region,
+      tier: now.currenttierpatched, tierId: now.currenttier, rr: now.ranking_in_tier,
+      wins: now.wins, games: now.games, peak: res.data.peak?.tier_patched ?? null, icon: now.tier_details?.icon ?? null,
+    }, res);
+  }
+
+  /** Last RR changes, newest first: `[{ change, rr, tier, map, ... }]`. Options: size. */
+  async history(player, options) {
+    const { data } = await this._ask('getRankHistory', player, options);
+    return data.history.map((h) => ({
+      matchId: h.match_id, map: h.map_details?.name ?? h.map ?? null, change: h.ranked_rating_earned,
+      rr: h.ranked_rating_after_update, tier: h.tier, won: h.won ?? null, date: h.date,
+    }));
+  }
+
+  /** Last matches, newest first: `[{ map, agent, kills, won, ... }]`. Options: size, mode. */
+  async matches(player, options) {
+    const { data } = await this._ask('getMatches', player, options);
+    return data.matches.map(matchInfo);
+  }
+
+  /** Totals, best agents and maps from the matches ugiAPI has stored. Options: mode, map, agent, season. */
+  async stats(player, options = {}) {
+    const res = await this._ask('getStats', player, options);
+    return withRaw({
+      name: res.data.name, tag: res.data.tag, region: res.meta.region ?? res.data.region,
+      ...totals(res.data.summary),
+      agents: res.data.agents.map((a) => ({ name: a.agent.name, ...totals(a) })),
+      maps: res.data.maps.map((m) => ({ name: m.map.name, ...totals(m) })),
+    }, res);
+  }
+
+  /** `const account = await ugi.account('Name#Tag'); account.level` */
+  async account(player, options = {}) {
+    const res = await this._ask('getAccount', player, options);
+    return withRaw({
+      name: res.data.name, tag: res.data.tag, puuid: res.data.puuid,
+      region: res.meta.region ?? options.region ?? this.region, level: res.data.account_level,
+      card: res.data.card_details?.small ?? null, title: res.data.title_details?.text ?? null,
+    }, res);
   }
 
   // ---------------------------------------------------------------- Player shortcut
@@ -452,13 +556,14 @@ const CARD_TEXT = {
 
 /**
  * Turns rank data into a Discord embed: `interaction.reply({ embeds: [rankEmbed(rank, { history })] })`.
- * @param {object} rank      `data` of getRank()
+ * @param {object} rank      ugi.rank(), or `data` of getRank()
  * @param {object} [options]
- * @param {object} [options.history] `data` of getRankHistory(), adds the last RR changes
+ * @param {object} [options.history] ugi.history(), or `data` of getRankHistory(): adds the last RR changes
  * @param {'en'|'tr'} [options.locale]
  */
 export function rankEmbed(rank, { history, locale = 'en' } = {}) {
   const text = CARD_TEXT[locale] ?? CARD_TEXT.en;
+  rank = rank.raw ?? rank;
   const now = rank.current_data;
   const embed = {
     title: `${rank.name ?? '?'}#${rank.tag ?? '?'}`.replace(/[\\*_~`|]/g, '\\$&'),
@@ -469,7 +574,7 @@ export function rankEmbed(rank, { history, locale = 'en' } = {}) {
       { name: text.act, value: text.record(now.wins ?? 0, now.games ?? 0), inline: true },
     ],
   };
-  const changes = (history?.history ?? []).map((h) => h.ranked_rating_earned).filter((v) => typeof v === 'number');
+  const changes = (Array.isArray(history) ? history.map((h) => h.change) : (history?.history ?? []).map((h) => h.ranked_rating_earned)).filter((v) => typeof v === 'number');
   if (changes.length) embed.fields.push({ name: text.last, value: changes.map((v) => (v > 0 ? `+${v}` : `${v}`)).join('  '), inline: false });
   if (now.tier_details?.icon) embed.thumbnail = { url: now.tier_details.icon };
   return embed;

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://api.ugilabs.com/changelog"><img alt="API sürümü 1.3.0" src="https://img.shields.io/badge/API-v1.3.0-FF4D64?style=flat-square"></a>
+  <a href="https://api.ugilabs.com/changelog"><img alt="API sürümü 1.5.0" src="https://img.shields.io/badge/API-v1.5.0-FF4D64?style=flat-square"></a>
   <a href="js/"><img alt="Node.js 18+" src="https://img.shields.io/badge/Node.js-18%2B-141B2A?style=flat-square"></a>
   <a href="python/"><img alt="Python 3.8+" src="https://img.shields.io/badge/Python-3.8%2B-141B2A?style=flat-square"></a>
   <a href="php/"><img alt="PHP 8.1+" src="https://img.shields.io/badge/PHP-8.1%2B-141B2A?style=flat-square"></a>
@@ -53,7 +53,7 @@ Bu repoda [ugiAPI](https://api.ugilabs.com)'nin **açık kaynak kütüphaneleri*
 
 **1. Anahtar oluşturun.** [Geliştirici paneline](https://api.ugilabs.com/panel/) Discord ile girip bir API anahtarı oluşturun. Anahtarı sunucunuzun IP adreslerine ya da sitenizin adresine kilitleyebilirsiniz.
 
-**2. Kütüphaneyi kurup ilk rankı çekin.** Dilinizi seçin, anahtarınızı `UGIAPI_KEY` ortam değişkenine koyun ve `Isim#Etiket` yerine bir Riot ID yazın.
+**2. Kütüphaneyi kurup ilk rankı çekin.** Dilinizi seçin, `API_ANAHTARINIZ` yerine anahtarınızı, `Isim#Etiket` yerine bir Riot ID yazın.
 
 **JavaScript / TypeScript** · [npm](https://www.npmjs.com/package/ugiapi)
 
@@ -64,9 +64,10 @@ npm install ugiapi
 ```js
 import { UgiApi } from 'ugiapi';
 
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data } = await api.player('eu', 'Isim#Etiket').rank();
-console.log(data.current_data.currenttierpatched);
+const ugi = new UgiApi('API_ANAHTARINIZ');
+const rank = await ugi.rank('Isim#Etiket');
+
+console.log(rank.tier, rank.rr);   // Ascendant 1 47
 ```
 
 **Python** · [PyPI](https://pypi.org/project/ugiapi/)
@@ -76,11 +77,12 @@ pip install ugiapi
 ```
 
 ```python
-import os
 from ugiapi import UgiApi
 
-api = UgiApi(os.environ["UGIAPI_KEY"])
-print(api.player("eu", "Isim#Etiket").rank().data["current_data"]["currenttierpatched"])
+ugi = UgiApi("API_ANAHTARINIZ")
+rank = ugi.rank("Isim#Etiket")
+
+print(rank.tier, rank.rr)   # Ascendant 1 47
 ```
 
 **PHP** · [Packagist](https://packagist.org/packages/bnsware/ugiapi)
@@ -92,11 +94,38 @@ composer require bnsware/ugiapi
 ```php
 require 'vendor/autoload.php';
 
-$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
-echo $api->player('eu', 'Isim#Etiket')->rank()->data['current_data']['currenttierpatched'];
+$ugi = new UgiApi\UgiApi('API_ANAHTARINIZ');
+$rank = $ugi->rank('Isim#Etiket');
+
+echo $rank->tier, ' ', $rank->rr;   // Ascendant 1 47
 ```
 
-Kütüphaneler isimleri kodlar, gerektiğinde yeniden dener ve limitlerinize uyar. Devamı [Kütüphaneler](#kütüphaneler) bölümünde.
+Hepsi bu kadar. Diğer komutlar da aynı şekilde çalışır:
+
+| Komut | Ne verir? |
+| --- | --- |
+| `rank` | Kademe, RR, bu act'in galibiyetleri, en yüksek rank |
+| `history` | Son maçlarda kazanılan ve kaybedilen RR |
+| `matches` | Son maçlar: harita, ajan, K/D/A, skor |
+| `stats` | Kazanma oranı, K/D, en çok oynanan ajanlar ve haritalar |
+| `account` | Seviye, oyuncu kartı, unvan |
+
+Kodunuzu paylaşacaksanız anahtarı içine yazmayın: `UGIAPI_KEY` ortam değişkenine koyun ve parantezi boş bırakın (`new UgiApi()`, `UgiApi()`).
+
+### Bölgeyi yazmam gerekir mi?
+
+Hayır. Yazmazsanız ugiAPI oyuncunun bölgesini kendisi bulur (`auto`). Biliyorsanız yazın, ilk istek daha ucuz ve daha hızlı olur: `ugi.rank('Isim#Etiket', { region: 'eu' })` (Python ve PHP'de `ugi.rank("Isim#Etiket", "eu")`).
+
+| Bölge | Kimler için? |
+| --- | --- |
+| `eu` | Avrupa, **Türkiye**, Orta Doğu, Afrika, Rusya |
+| `na` | Kuzey Amerika |
+| `ap` | Asya Pasifik, Japonya, Hindistan, Avustralya |
+| `kr` | Kore |
+| `br` | Brezilya |
+| `latam` | Latin Amerika |
+
+**`auto` ne harcar?** Bölgeler `eu`, `na`, `ap`, `kr` sırasıyla denenir ve denenen her bölge Riot sorgu bütçenizden 1 sorgu düşer: oyuncu dördüncü bölgede bulunursa 4. Bulunan bölge 30 gün hatırlanır, bu sürede aynı oyuncu için yeniden harcanmaz. Brezilya ve Latin Amerika oyuncuları `na` olarak döner, aynı sunucuları kullanırlar. Hiçbir bölgede maçı yoksa `region_not_found` hatası gelir; o zaman bölgeyi siz yazın.
 
 **Başka bir dil mi kullanıyorsunuz?** Bu düz bir HTTPS API'si, HTTP isteği atabilen her araçla çalışır:
 
@@ -105,7 +134,7 @@ curl "https://api.ugilabs.com/v1/rank/eu/Isim/Etiket" \
   -H "Authorization: Bearer API_ANAHTARINIZ"
 ```
 
-**3. Yanıtı okuyun.** Başarılı yanıtlarda sonuç `data` içindedir, kütüphaneler de aynı `data`yı verir:
+**3. Kütüphanesiz mi çağırıyorsunuz?** Başarılı yanıtlarda sonuç `data` içindedir:
 
 ```jsonc
 {
@@ -149,7 +178,7 @@ curl "https://api.ugilabs.com/v1/rank/eu/Isim/Etiket" \
 
 ## Tüm uç noktalar
 
-Temel adres `https://api.ugilabs.com`. Bölgeler: `eu`, `na`, `ap`, `kr`, `br`, `latam`. İsimleri URL'ye uygun kodlayın (`Bir%20Oyuncu`); kütüphaneler bunu kendisi yapar.
+Temel adres `https://api.ugilabs.com`. Bölgeler: `eu`, `na`, `ap`, `kr`, `br`, `latam`; oyuncu uçlarında `auto` da olur ([ne harcar?](#bölgeyi-yazmam-gerekir-mi)). İsimleri URL'ye uygun kodlayın (`Bir%20Oyuncu`); kütüphaneler bunu kendisi yapar.
 
 **Oyuncu**
 
@@ -203,36 +232,16 @@ Bütün alanlar [dokümantasyonda](https://api.ugilabs.com/docs/?lang=tr) ve [`o
 | Kurulum | `npm install ugiapi` | `pip install ugiapi` | `composer require bnsware/ugiapi` |
 | Rehber (İngilizce) | [`js/README.md`](js/README.md) | [`python/README.md`](python/README.md) | [`php/README.md`](php/README.md) |
 
+Kısa komutlar en çok gereken alanları verir. Yanıtın tamamı `raw`, kalan limitleriniz `meta` içindedir:
+
 ```js
-import { UgiApi } from 'ugiapi';
+const rank = await ugi.rank('Isim#Etiket');
 
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
-const { data, meta } = await api.player('eu', 'Isim#Etiket').rank();
-
-console.log(data.current_data.currenttierpatched, data.current_data.ranking_in_tier, 'RR');
-console.log('bu dakika kalan istek:', meta.rateLimit.remaining);
+rank.raw.by_season;               // bütün alanlar, dokümantasyondaki gibi
+rank.meta.rateLimit.remaining;    // bu dakika kalan istek
 ```
 
-```python
-import os
-from ugiapi import UgiApi
-
-api = UgiApi(os.environ["UGIAPI_KEY"])
-res = api.player("eu", "Isim#Etiket").rank()
-
-print(res.data["current_data"]["currenttierpatched"], res.data["current_data"]["ranking_in_tier"], "RR")
-print("bu dakika kalan istek:", res.meta.rate_limit.remaining)
-```
-
-```php
-require 'vendor/autoload.php';
-
-$api = new UgiApi\UgiApi(getenv('UGIAPI_KEY'));
-$res = $api->player('eu', 'Isim#Etiket')->rank();
-
-echo $res->data['current_data']['currenttierpatched'], ' ', $res->data['current_data']['ranking_in_tier'], " RR\n";
-echo 'bu dakika kalan istek: ', $res->meta->rateLimit['remaining'], "\n";
-```
+Her uç noktanın bir de tam komutu var (`getMatch`, `getLeaderboard`, `getStoredMatches`…); rehberlerde listeli.
 
 Üçü de bütün uç noktaları kapsar ve sıkıcı işleri sizin yerinize yapar:
 
@@ -296,6 +305,7 @@ Paketlerin güncel rakamları ve veri tazeliği [canlı tabloda](https://api.ugi
 | `X-Cache`, `Age`, `X-Cache-TTL` | `HIT` veya `MISS`, verinin yaşı, kaç saniye daha taze sayılacağı |
 | `RateLimit`, `RateLimit-Policy` | Aynı limitler, IETF taslak biçiminde |
 | `Retry-After` | Yeniden denemeden önce beklenecek saniye |
+| `X-Region` | `auto` ile sorduğunuzda bulunan bölge |
 | `X-Request-Id` | Yardım isterken bunu da yazın |
 
 ## Hatalar
@@ -311,7 +321,7 @@ Programınızda `code` alanına bakın. `error` metni insanlar içindir, değiş
 | 400 | İstekte bir yanlışlık var | `bad_request`, `missing_parameters`, `invalid_region`, `invalid_name`, `invalid_tag`, `invalid_puuid`, `invalid_match_id`, `invalid_act`, `invalid_locale`, `invalid_mode`, `invalid_map`, `invalid_agent`, `invalid_parameter`, `invalid_body`, `invalid_crosshair`, `act_unknown`, `force_not_allowed` |
 | 401 | Anahtar yok ya da geçersiz | `api_key_missing`, `api_key_invalid` |
 | 403 | Anahtarın buna izni yok | `ip_not_allowed`, `origin_not_allowed`, `forbidden`, `tier_locked` |
-| 404 | Bulunamadı | `player_not_found`, `not_found`, `endpoint_not_found` |
+| 404 | Bulunamadı | `player_not_found`, `region_not_found`, `not_found`, `endpoint_not_found` |
 | 405 | Yanlış HTTP yöntemi | `method_not_allowed` |
 | 409 | Webhook oyuncusu eklenemedi | `limit_reached`, `already_tracked` |
 | 414 | Adres çok uzun | `bad_request` |

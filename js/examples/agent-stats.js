@@ -1,31 +1,25 @@
-// Most played agents and maps, plus the RR trend, from stored data (no Riot query cost by PUUID).
+// Most played agents and maps, plus the last RR changes.
 // npm install ugiapi
-// UGIAPI_KEY=... node agent-stats.js eu Name#Tag
+// UGIAPI_KEY=... node agent-stats.js Name#Tag [region]
 import { UgiApi } from 'ugiapi';
 
-const [region = 'eu', riotId] = process.argv.slice(2);
-if (!riotId?.includes('#')) {
-  console.error('Usage: node agent-stats.js <region> <Name#Tag>');
+const [player, region] = process.argv.slice(2);
+if (!player) {
+  console.error('Usage: node agent-stats.js <Name#Tag> [region]');
   process.exit(1);
 }
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
+const ugi = new UgiApi({ region });
 
-// resolve() looks the Riot ID up once; every later call uses the PUUID.
-const player = await api.player(region, riotId).resolve();
+// These totals come from matches ugiAPI has stored, not from the player's whole history.
+const stats = await ugi.stats(player, { mode: 'competitive' });
+console.log(`${stats.name}#${stats.tag}, ${stats.matches} stored competitive games`);
+if (!stats.matches) console.log('Nothing stored yet. Ask for ugi.matches() first.');
 
-const { data: stats } = await player.stats({ mode: 'competitive' });
-if (!stats.summary.matches) {
-  console.log('No stored competitive matches yet. Call player.matches() first.');
-  process.exit(0);
-}
-const row = (label, s) => console.log(`  ${label.padEnd(12)} ${String(s.matches).padStart(3)} games  WR ${s.win_pct ?? '-'}%  K/D ${s.kd ?? '-'}  ADR ${s.adr ?? '-'}`);
-
-console.log(`${player.name}#${player.tag}, ${stats.summary.matches} stored competitive games`);
+const row = (s) => console.log(`  ${(s.name ?? '?').padEnd(12)} ${String(s.matches).padStart(3)} games  WR ${s.winRate ?? '-'}%  K/D ${s.kd ?? '-'}  ADR ${s.adr ?? '-'}`);
 console.log('Agents');
-for (const s of stats.agents.slice(0, 5)) row(s.agent.name ?? '?', s);
+stats.agents.slice(0, 5).forEach(row);
 console.log('Maps');
-for (const s of stats.maps.slice(0, 5)) row(s.map.name ?? '?', s);
+stats.maps.slice(0, 5).forEach(row);
 
-const { data: rr } = await player.storedRankHistory({ size: 20 });
-const trend = rr.history.map((h) => (h.ranked_rating_earned > 0 ? `+${h.ranked_rating_earned}` : h.ranked_rating_earned)).join(' ');
-console.log(`Net RR over ${rr.summary.matches} stored games: ${rr.summary.net_rr}  (newest first: ${trend || '-'})`);
+const history = await ugi.history(player, { size: 10 });
+console.log('Last RR changes:', history.map((h) => (h.change > 0 ? `+${h.change}` : h.change)).join(' ') || '-');

@@ -271,6 +271,55 @@ await test('WebhookReceiver verifies, drops repeats and calls handlers', async (
   assert.equal(got.length, 4);
 });
 
+const RANK = { name: 'A_b', tag: 'T', puuid: 'p', peak: { tier_patched: 'Immortal 1' }, current_data: {
+  currenttier: 21, currenttierpatched: 'Ascendant 1', ranking_in_tier: 47, wins: 31, games: 58, tier_details: { icon: 'https://x/i.png' } } };
+const TOTALS = { matches: 2, wins: 1, losses: 1, win_pct: 50, kills: 30, deaths: 20, assists: 5, kd: 1.5, headshot_pct: 25, adr: 140 };
+
+await test('simple use: key as a string, auto region, short names', async () => {
+  const calls = [];
+  const answer = (data, headers) => ({ body: { status: 200, data }, headers });
+  const team = (won, rounds_won) => ({ won, rounds_won });
+  const me = { team: 'Blue', character_details: { name: 'Jett' }, stats: { kills: 20, deaths: 10, assists: 3 }, combat: { headshot_pct: 30, adr: 150 } };
+  const ugi = new UgiApi('KEY');
+  assert.equal(ugi.region, 'auto');
+  ugi._fetch = mockFetch([
+    answer(RANK, { 'X-Region': 'eu' }),
+    answer({ history: [{ match_id: 'm', map_details: { name: 'Ascent' }, ranked_rating_earned: 20, ranked_rating_after_update: 47, tier: 'Ascendant 1', won: true, date: 'd' }, { match_id: 'n', ranked_rating_earned: -15 }] }),
+    answer({ matches: [
+      { match_id: 'm', map: '/x', map_details: { name: 'Ascent' }, game_mode: 'competitive', game_start: 'd', player: me, teams: { Blue: team(true, 13), Red: team(false, 9) } },
+      { match_id: 'n', player: me, teams: { Blue: team(false, 14), Red: team(false, 14) } },
+      { match_id: 'o', player: null, teams: {} }] }),
+    answer({ name: 'A', tag: 'T', region: 'eu', summary: TOTALS, agents: [{ agent: { name: 'Jett' }, ...TOTALS }], maps: [{ map: { name: 'Ascent' }, ...TOTALS }] }),
+    answer({ name: 'A', tag: 'T', puuid: 'p', account_level: 99, card_details: { small: 's' }, title_details: null }),
+  ], calls);
+
+  const rank = await ugi.rank('A_b#T');
+  assert.deepEqual({ ...rank }, { name: 'A_b', tag: 'T', puuid: 'p', region: 'eu', tier: 'Ascendant 1', tierId: 21, rr: 47, wins: 31, games: 58, peak: 'Immortal 1', icon: 'https://x/i.png' });
+  assert.equal(rank.raw.current_data.currenttier, 21);
+  assert.equal(rank.meta.region, 'eu');
+  const history = await ugi.history('A#T', { size: 2 });
+  assert.deepEqual(history[0], { matchId: 'm', map: 'Ascent', change: 20, rr: 47, tier: 'Ascendant 1', won: true, date: 'd' });
+  const [won, draw, none] = await ugi.matches('A#T', { region: 'EU', size: 3 });
+  assert.deepEqual(won, { id: 'm', map: 'Ascent', mode: 'competitive', date: 'd', agent: 'Jett', kills: 20, deaths: 10, assists: 3, won: true, score: '13-9', headshotPct: 30, adr: 150 });
+  assert.deepEqual([draw.won, draw.score, none.won, none.kills], [null, '14-14', null, null]);
+  const stats = await ugi.stats('A#T', { mode: 'competitive' });
+  assert.deepEqual([stats.winRate, stats.agents[0].name, stats.maps[0].kd], [50, 'Jett', 1.5]);
+  assert.deepEqual({ ...(await ugi.account('A#T', { region: 'eu' })) }, { name: 'A', tag: 'T', puuid: 'p', region: 'eu', level: 99, card: 's', title: null });
+  assert.deepEqual(calls.map((c) => c.url.replace('https://api.ugilabs.com/v1', '')), [
+    '/rank/auto/A_b/T', '/rank-history/auto/A/T?size=2', '/matches/eu/A/T?size=3', '/stats/auto/A/T?mode=competitive', '/account/A/T?region=eu']);
+  assert.equal(calls[0].headers.Authorization, 'Bearer KEY');
+  const embed = rankEmbed(rank, { history });
+  assert.equal(embed.description, '**Ascendant 1** · 47 RR');
+  assert.equal(embed.fields[2].value, '+20  -15');
+});
+
+await test('simple use: a wrong region or player is explained before any request', async () => {
+  const ugi = new UgiApi('KEY');
+  await assert.rejects(ugi.rank('A#T', { region: 'tr' }), /Unknown region "tr".*eu \(Europe, Türkiye\).*auto/);
+  await assert.rejects(ugi.rank('A'), /Name#Tag/);
+  assert.throws(() => new UgiApi({ region: 'xx' }), /Unknown region/);
+});
+
 if (process.argv.includes('--live')) {
   const apiKey = process.env.UGIAPI_KEY;
   if (!apiKey) throw new Error('Set UGIAPI_KEY to run the live smoke test.');

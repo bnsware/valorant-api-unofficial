@@ -3,9 +3,9 @@
 Single file, one dependency (requests). Python 3.8+.
 
     from ugiapi import UgiApi
-    api = UgiApi("YOUR_API_KEY")
-    rank = api.player("eu", "Name#Tag").rank()
-    print(rank.data["current_data"]["currenttierpatched"], rank.meta.upstream_cost)
+    ugi = UgiApi("YOUR_API_KEY")
+    rank = ugi.rank("Name#Tag")
+    print(rank.tier, rank.rr)
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json as _json
 import logging
+import os
 import re
 import threading
 import time
@@ -27,12 +28,15 @@ from urllib.parse import quote
 
 import requests
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 __all__ = ["UgiApi", "AsyncUgiApi", "Player", "AsyncPlayer", "UgiApiError", "Result", "Meta", "WebhookReceiver",
+           "RankInfo", "HistoryInfo", "MatchInfo", "TotalsInfo", "StatsInfo", "AccountInfo",
            "rank_embed", "parse_player", "verify_webhook", "parse_ratelimit_header", "REGIONS", "MODES"]
 
 DEFAULT_BASE_URL = "https://api.ugilabs.com"
 REGIONS = ("eu", "na", "ap", "kr", "br", "latam")
+_REGION_HELP = ("eu (Europe, Türkiye), na (North America), ap (Asia Pacific), kr (Korea), br (Brazil), "
+                "latam (Latin America) or auto")
 MODES = ("competitive", "unrated", "swiftplay", "spikerush", "deathmatch", "teamdeathmatch",
          "premier", "escalation", "replication", "snowball", "newmap", "custom")
 _RETRYABLE = {"rate_limited", "upstream_rate_limited", "upstream_budget_exceeded", "service_unavailable", "maintenance"}
@@ -92,6 +96,7 @@ class Meta:
     policy: Dict[str, Dict[str, Optional[float]]] = field(default_factory=dict)
     windows: Dict[str, Dict[str, Optional[float]]] = field(default_factory=dict)
     deprecation: Optional[str] = None
+    region: Optional[str] = None  # region the player was found in, on player endpoints
     local: bool = False  # True when the answer came from this client's own memory
 
     @classmethod
@@ -118,6 +123,7 @@ class Meta:
             policy=parse_ratelimit_header(h.get("RateLimit-Policy")),
             windows=parse_ratelimit_header(h.get("RateLimit")),
             deprecation=h.get("Deprecation"),
+            region=h.get("X-Region"),
         )
 
 
@@ -161,6 +167,117 @@ def parse_player(value: str) -> Dict[str, str]:
     if not name.strip() or not tag.strip():
         raise ValueError('Pass a player as "Name#Tag" or a PUUID.')
     return {"name": name.strip(), "tag": tag.strip()}
+
+
+def _parse_region(value: str) -> str:
+    region = str(value or "").strip().lower()
+    if region != "auto" and region not in REGIONS:
+        raise ValueError(f'Unknown region "{value}". Use {_REGION_HELP}.')
+    return region
+
+
+# ---------------------------------------------------------------- simple answers
+@dataclass
+class RankInfo:
+    name: Optional[str]
+    tag: Optional[str]
+    puuid: str
+    region: str
+    tier: str  # for example "Ascendant 1"
+    tier_id: int
+    rr: Optional[int]
+    wins: Optional[int]
+    games: Optional[int]
+    peak: Optional[str]
+    icon: Optional[str]
+    raw: dict = field(repr=False)  # the full answer
+    meta: Meta = field(repr=False)
+
+
+@dataclass
+class HistoryInfo:
+    match_id: str
+    map: Optional[str]
+    change: Optional[int]  # RR won or lost
+    rr: Optional[int]  # RR after the match
+    tier: Optional[str]
+    won: Optional[bool]
+    date: Optional[str]
+
+
+@dataclass
+class MatchInfo:
+    id: str
+    map: Optional[str]
+    mode: Optional[str]
+    date: Optional[str]
+    agent: Optional[str]
+    kills: Optional[int]
+    deaths: Optional[int]
+    assists: Optional[int]
+    won: Optional[bool]  # None for a draw and for modes without teams
+    score: Optional[str]  # "13-9", own team first
+    headshot_pct: Optional[float]
+    adr: Optional[float]
+
+
+@dataclass
+class TotalsInfo:
+    name: Optional[str]  # agent or map
+    matches: int
+    wins: int
+    losses: int
+    win_rate: Optional[float]
+    kills: int
+    deaths: int
+    assists: int
+    kd: Optional[float]
+    headshot_pct: Optional[float]
+    adr: Optional[float]
+
+
+@dataclass
+class StatsInfo(TotalsInfo):
+    tag: Optional[str]
+    region: str
+    agents: List[TotalsInfo]
+    maps: List[TotalsInfo]
+    raw: dict = field(repr=False)
+    meta: Meta = field(repr=False)
+
+
+@dataclass
+class AccountInfo:
+    name: Optional[str]
+    tag: Optional[str]
+    puuid: str
+    region: str
+    level: Optional[int]
+    card: Optional[str]  # image address
+    title: Optional[str]
+    raw: dict = field(repr=False)
+    meta: Meta = field(repr=False)
+
+
+def _totals(s: dict) -> Dict[str, Any]:
+    return {"win_rate": s.get("win_pct"), **{k: s.get(k) for k in (
+        "matches", "wins", "losses", "kills", "deaths", "assists", "kd", "headshot_pct", "adr")}}
+
+
+def _match_info(m: dict) -> MatchInfo:
+    me = m.get("player") or {}
+    teams = m.get("teams") or {}
+    own = teams.get(me.get("team"))
+    other = next((t for k, t in teams.items() if k != me.get("team")), None) if own else None
+    draw = other and own["rounds_won"] == other["rounds_won"]
+    stats, combat = me.get("stats") or {}, me.get("combat") or {}
+    return MatchInfo(
+        id=m["match_id"], map=(m.get("map_details") or {}).get("name") or m.get("map"), mode=m.get("game_mode"),
+        date=m.get("game_start"), agent=(me.get("character_details") or {}).get("name"),
+        kills=stats.get("kills"), deaths=stats.get("deaths"), assists=stats.get("assists"),
+        won=own["won"] if own and not draw else None,
+        score=f"{own['rounds_won']}-{other['rounds_won']}" if other else None,
+        headshot_pct=combat.get("headshot_pct"), adr=combat.get("adr"))
 
 
 class _Pacer:
@@ -213,6 +330,8 @@ class _Entry:
 class UgiApi:
     """The client. Safe to share between threads.
 
+    api_key         your key (default: the UGIAPI_KEY environment variable)
+    region          region for rank(), matches(), stats()... (default "auto": found for you)
     retries         automatic retries on 429/503 using Retry-After
     max_retry_wait  never wait longer than this (seconds)
     concurrency     requests sent at the same time; other threads wait in line
@@ -224,8 +343,10 @@ class UgiApi:
     def __init__(self, api_key: Optional[str] = None, base_url: str = DEFAULT_BASE_URL, retries: int = 2,
                  max_retry_wait: float = 60, timeout: float = 15, user_agent: Optional[str] = None,
                  session: Optional[requests.Session] = None, *, concurrency: int = 5,
-                 pace: Optional[bool] = None, cache: Union[bool, float] = False, cache_size: int = 500):
-        self.api_key = api_key
+                 pace: Optional[bool] = None, cache: Union[bool, float] = False, cache_size: int = 500,
+                 region: str = "auto"):
+        self.api_key = api_key or os.environ.get("UGIAPI_KEY")
+        self.region = _parse_region(region)
         self.base_url = base_url.rstrip("/")
         self.retries = retries
         self.max_retry_wait = max_retry_wait
@@ -323,6 +444,56 @@ class UgiApi:
                 time.sleep(max(1, wait))
                 continue
             raise err
+
+    # ------------------------------------------------------------ simple use
+    # Every method takes "Name#Tag" or a PUUID, and an optional region.
+    def rank(self, player: str, region: Optional[str] = None, *, force: bool = False) -> RankInfo:
+        """rank = ugi.rank("Name#Tag"); rank.tier; rank.rr"""
+        region = _parse_region(region or self.region)
+        res = self.get_rank(region, **parse_player(player), force=force)
+        d, now = res.data, res.data["current_data"]
+        return RankInfo(
+            name=d.get("name"), tag=d.get("tag"), puuid=d["puuid"], region=res.meta.region or region,
+            tier=now["currenttierpatched"], tier_id=now["currenttier"], rr=now.get("ranking_in_tier"),
+            wins=now.get("wins"), games=now.get("games"), peak=(d.get("peak") or {}).get("tier_patched"),
+            icon=(now.get("tier_details") or {}).get("icon"), raw=d, meta=res.meta)
+
+    def history(self, player: str, region: Optional[str] = None, *, size: Optional[int] = None,
+                force: bool = False) -> List[HistoryInfo]:
+        """Last RR changes, newest first."""
+        res = self.get_rank_history(_parse_region(region or self.region), **parse_player(player), size=size, force=force)
+        return [HistoryInfo(
+            match_id=h["match_id"], map=(h.get("map_details") or {}).get("name") or h.get("map"),
+            change=h.get("ranked_rating_earned"), rr=h.get("ranked_rating_after_update"), tier=h.get("tier"),
+            won=h.get("won"), date=h.get("date")) for h in res.data["history"]]
+
+    def matches(self, player: str, region: Optional[str] = None, *, size: Optional[int] = None,
+                mode: Optional[str] = None, start: Optional[int] = None, force: bool = False) -> List[MatchInfo]:
+        """Last matches, newest first."""
+        res = self.get_matches(_parse_region(region or self.region), **parse_player(player), size=size, mode=mode,
+                               start=start, force=force)
+        return [_match_info(m) for m in res.data["matches"]]
+
+    def stats(self, player: str, region: Optional[str] = None, *, mode: Optional[str] = None,
+              map: Optional[str] = None, agent: Optional[str] = None, season: Optional[str] = None) -> StatsInfo:
+        """Totals, best agents and maps from the matches ugiAPI has stored."""
+        res = self.get_stats(_parse_region(region or self.region), **parse_player(player), mode=mode, map=map,
+                             agent=agent, season=season)
+        d = res.data
+        return StatsInfo(
+            name=d.get("name"), tag=d.get("tag"), region=res.meta.region or d["region"], **_totals(d["summary"]),
+            agents=[TotalsInfo(name=a["agent"]["name"], **_totals(a)) for a in d["agents"]],
+            maps=[TotalsInfo(name=m["map"]["name"], **_totals(m)) for m in d["maps"]], raw=d, meta=res.meta)
+
+    def account(self, player: str, region: Optional[str] = None) -> AccountInfo:
+        """account = ugi.account("Name#Tag"); account.level"""
+        region = _parse_region(region or self.region)
+        res = self.get_account(**parse_player(player), region=region)
+        d = res.data
+        return AccountInfo(
+            name=d.get("name"), tag=d.get("tag"), puuid=d["puuid"], region=res.meta.region or region,
+            level=d.get("account_level"), card=(d.get("card_details") or {}).get("small"),
+            title=(d.get("title_details") or {}).get("text"), raw=d, meta=res.meta)
 
     # ------------------------------------------------------------ player shortcut
     def player(self, region: str, player: str) -> "Player":
@@ -517,8 +688,8 @@ async def _pages(run: Callable[..., Any], pages: Iterator[Result]) -> AsyncItera
 class AsyncUgiApi:
     """The same client for asyncio (discord.py, FastAPI, aiohttp...). Takes the same options as UgiApi.
 
-        async with AsyncUgiApi("YOUR_API_KEY") as api:
-            rank = await api.player("eu", "Name#Tag").rank()
+        async with AsyncUgiApi("YOUR_API_KEY") as ugi:
+            rank = await ugi.rank("Name#Tag")
 
     Requests run in a small thread pool, so your event loop never blocks and nothing extra has to be installed.
     """
@@ -549,7 +720,8 @@ class AsyncUgiApi:
         self.close()
 
 
-for _name in [n for n in vars(UgiApi) if n.startswith(("get_", "add_", "remove_"))] + ["request"]:
+for _name in [n for n in vars(UgiApi) if n.startswith(("get_", "add_", "remove_"))] + [
+        "request", "rank", "history", "matches", "stats", "account"]:
     setattr(AsyncUgiApi, _name, _in_thread(_name, UgiApi))
 
 
@@ -589,8 +761,13 @@ _CARD_TEXT = {
 }
 
 
-def rank_embed(rank: dict, history: Optional[dict] = None, locale: str = "en") -> dict:
-    """Turns rank data into a Discord embed: discord.Embed.from_dict(rank_embed(rank.data, history.data))."""
+def rank_embed(rank: Union[RankInfo, dict], history: Union[List[HistoryInfo], dict, None] = None, locale: str = "en") -> dict:
+    """Turns a rank into a Discord embed: discord.Embed.from_dict(rank_embed(ugi.rank(...), ugi.history(...))).
+
+    Also takes the full data of get_rank() and get_rank_history().
+    """
+    if isinstance(rank, RankInfo):
+        rank = rank.raw
     text = _CARD_TEXT.get(locale, _CARD_TEXT["en"])
     now = rank["current_data"]
     tier = now.get("currenttier") or 0
@@ -604,7 +781,10 @@ def rank_embed(rank: dict, history: Optional[dict] = None, locale: str = "en") -
             {"name": text["act"], "value": text["record"].format(now.get("wins") or 0, now.get("games") or 0), "inline": True},
         ],
     }
-    changes = [h.get("ranked_rating_earned") for h in (history or {}).get("history", [])]
+    if isinstance(history, list):
+        changes = [h.change for h in history]
+    else:
+        changes = [h.get("ranked_rating_earned") for h in (history or {}).get("history", [])]
     changes = [f"{v:+d}" if v else "0" for v in changes if v is not None]
     if changes:
         embed["fields"].append({"name": text["last"], "value": "  ".join(changes), "inline": False})

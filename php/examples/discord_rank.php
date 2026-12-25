@@ -1,21 +1,20 @@
 <?php
 // Posts a rank card to a Discord channel. Run it by hand or with cron.
-// UGIAPI_KEY=... DISCORD_WEBHOOK_URL=... php discord_rank.php eu Name#Tag
+// UGIAPI_KEY=... DISCORD_WEBHOOK_URL=... php discord_rank.php Name#Tag [region]
 require __DIR__ . '/vendor/autoload.php'; // composer require bnsware/ugiapi
 
 use UgiApi\UgiApiException;
 use UgiApi\UgiApi;
 use UgiApi\DiscordCard;
 
-[, $region, $riotId] = $argv + [null, 'eu', ''];
-$api = new UgiApi(getenv('UGIAPI_KEY') ?: null, maxRetryWait: 60);
+[, $player, $region] = $argv + [null, '', null];
+$ugi = new UgiApi(maxRetryWait: 60);
 try {
-    $player = $api->player($region, $riotId);
-    $embed = DiscordCard::rankEmbed($player->rank()->data, $player->rankHistory(size: 5)->data);
+    $embed = DiscordCard::rankEmbed($ugi->rank($player, $region), $ugi->history($player, $region, size: 5));
 } catch (UgiApiException $e) {
     exit($e->errorCode === 'player_not_found' ? "Player not found.\n" : "Error: {$e->errorCode}\n");
-} catch (InvalidArgumentException) {
-    exit("Usage: php discord_rank.php <region> <Name#Tag>\n");
+} catch (InvalidArgumentException $e) {
+    exit($e->getMessage() . "\nUsage: php discord_rank.php <Name#Tag> [region]\n");
 }
 
 $curl = curl_init((string)getenv('DISCORD_WEBHOOK_URL'));

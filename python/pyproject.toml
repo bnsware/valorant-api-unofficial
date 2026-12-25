@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ugiapi"
-version = "1.4.0"
+version = "1.5.0"
 description = "Unofficial Valorant API client for ugiAPI: rank, RR history, match history, stored matches, agent stats, leaderboards and webhooks."
 readme = "README.md"
 requires-python = ">=3.8"

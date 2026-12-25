@@ -1,30 +1,22 @@
-// Player overview in the terminal: rank, recent competitive games and long-term stats.
+// Player overview in the terminal: rank, recent competitive games and stats.
 // npm install ugiapi
-// UGIAPI_KEY=... node player-stats.js eu Name#Tag
+// UGIAPI_KEY=... node player-stats.js Name#Tag [region]
 import { UgiApi } from 'ugiapi';
 
-const [region = 'eu', riotId] = process.argv.slice(2);
-if (!riotId?.includes('#')) {
-  console.error('Usage: node player-stats.js <region> <Name#Tag>');
+const [player, region] = process.argv.slice(2);
+if (!player) {
+  console.error('Usage: node player-stats.js <Name#Tag> [region]');
   process.exit(1);
 }
-const player = new UgiApi({ apiKey: process.env.UGIAPI_KEY }).player(region, riotId);
+const ugi = new UgiApi({ region });
 
-const { data: rank } = await player.rank();
-console.log(`${rank.name}#${rank.tag}  ${rank.current_data.currenttierpatched} ${rank.current_data.ranking_in_tier ?? 0} RR  (peak ${rank.peak?.tier_patched ?? '-'})`);
+const rank = await ugi.rank(player);
+console.log(`${rank.name}#${rank.tag}  ${rank.tier} ${rank.rr ?? 0} RR  (peak ${rank.peak ?? '-'})`);
 
-const { data: list, meta } = await player.matches({ size: 5, mode: 'competitive' });
-for (const m of list.matches) {
-  const p = m.player;
-  if (!p) continue;
-  const s = p.stats;
-  const won = m.teams[p.team]?.won ? 'W' : 'L';
-  const c = p.combat;
-  console.log(`  ${won}  ${(m.map_details?.name ?? '?').padEnd(8)} ${(p.character_details?.name ?? '?').padEnd(9)} ${s.kills}/${s.deaths}/${s.assists}` +
-    (c ? `  HS ${c.headshot_pct}%  ADR ${c.adr}  FK ${c.first_kills ?? '-'}` : ''));
+for (const m of await ugi.matches(player, { size: 5, mode: 'competitive' })) {
+  const result = m.won === null ? 'D' : m.won ? 'W' : 'L';
+  console.log(`  ${result}  ${(m.score ?? '-').padEnd(6)} ${(m.map ?? '?').padEnd(8)} ${(m.agent ?? '?').padEnd(9)} ${m.kills}/${m.deaths}/${m.assists}  HS ${m.headshotPct ?? '-'}%  ADR ${m.adr ?? '-'}`);
 }
-console.log(`  (this call spent ${meta.upstreamCost} Riot queries; ${meta.upstream.remaining} left this minute)`);
 
-const { data: stored } = await player.storedMatches({ mode: 'competitive' });
-const t = stored.summary;
-console.log(`Stored competitive games: ${t.matches}  WR ${t.win_pct ?? '-'}%  K/D ${t.kd ?? '-'}  HS ${t.headshot_pct ?? '-'}%  ADR ${t.adr ?? '-'}`);
+const stats = await ugi.stats(player, { mode: 'competitive' });
+console.log(`Stored competitive games: ${stats.matches}  WR ${stats.winRate ?? '-'}%  K/D ${stats.kd ?? '-'}  HS ${stats.headshotPct ?? '-'}%  ADR ${stats.adr ?? '-'}`);

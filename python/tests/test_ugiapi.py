@@ -276,6 +276,76 @@ def test_rank_embed():
     assert u["description"] == "**Unranked**" and u["fields"][1]["value"] == "0 galibiyet / 0 maç"
 
 
+RANK = {"name": "A_b", "tag": "T", "puuid": "p", "peak": {"tier_patched": "Immortal 1"}, "current_data": {
+    "currenttier": 21, "currenttierpatched": "Ascendant 1", "ranking_in_tier": 47, "wins": 31, "games": 58,
+    "tier_details": {"icon": "https://x/i.png"}}}
+TOTALS = {"matches": 2, "wins": 1, "losses": 1, "win_pct": 50, "kills": 30, "deaths": 20, "assists": 5, "kd": 1.5,
+          "headshot_pct": 25, "adr": 140}
+
+
+def _ok(data, headers=None):
+    return 200, {"status": 200, "data": data}, headers or {}
+
+
+def test_simple_use():
+    def team(won, rounds):
+        return {"won": won, "rounds_won": rounds}
+
+    me = {"team": "Blue", "character_details": {"name": "Jett"}, "stats": {"kills": 20, "deaths": 10, "assists": 3},
+          "combat": {"headshot_pct": 30, "adr": 150}}
+    s = FakeSession([
+        _ok(RANK, {"X-Region": "eu"}),
+        _ok({"history": [{"match_id": "m", "map_details": {"name": "Ascent"}, "ranked_rating_earned": 20,
+                          "ranked_rating_after_update": 47, "tier": "Ascendant 1", "won": True, "date": "d"},
+                         {"match_id": "n", "ranked_rating_earned": -15}]}),
+        _ok({"matches": [
+            {"match_id": "m", "map_details": {"name": "Ascent"}, "player": me, "teams": {"Blue": team(True, 13), "Red": team(False, 9)}},
+            {"match_id": "n", "player": me, "teams": {"Blue": team(False, 14), "Red": team(False, 14)}},
+            {"match_id": "o", "player": None, "teams": {}}]}),
+        _ok({"name": "A", "tag": "T", "region": "eu", "summary": TOTALS, "agents": [{"agent": {"name": "Jett"}, **TOTALS}],
+             "maps": [{"map": {"name": "Ascent"}, **TOTALS}]}),
+        _ok({"name": "A", "tag": "T", "puuid": "p", "account_level": 99, "card_details": {"small": "s"}, "title_details": None}),
+    ])
+    ugi = UgiApi("KEY", session=s)
+    rank = ugi.rank("A_b#T")
+    assert (rank.tier, rank.tier_id, rank.rr, rank.peak, rank.region) == ("Ascendant 1", 21, 47, "Immortal 1", "eu")
+    assert rank.raw["current_data"]["wins"] == rank.wins == 31 and "raw" not in repr(rank)
+    history = ugi.history("A#T", size=2)
+    assert (history[0].map, history[0].change, history[0].rr) == ("Ascent", 20, 47)
+    won, draw, none = ugi.matches("A#T", "EU", size=3)
+    assert (won.map, won.agent, won.kills, won.won, won.score, won.adr) == ("Ascent", "Jett", 20, True, "13-9", 150)
+    assert (draw.won, draw.score, none.won, none.kills) == (None, "14-14", None, None)
+    stats = ugi.stats("A#T", mode="competitive")
+    assert (stats.win_rate, stats.agents[0].name, stats.maps[0].kd) == (50, "Jett", 1.5)
+    account = ugi.account("A#T", region="eu")
+    assert (account.level, account.card, account.title, account.region) == (99, "s", None, "eu")
+    assert [c[0].replace("https://api.ugilabs.com/v1", "") for c in s.calls] == [
+        "/rank/auto/A_b/T", "/rank-history/auto/A/T", "/matches/eu/A/T", "/stats/auto/A/T", "/account/A/T"]
+    embed = rank_embed(rank, history)
+    assert embed["description"] == "**Ascendant 1** · 47 RR" and embed["fields"][2]["value"] == "+20  -15"
+
+
+def test_simple_use_explains_mistakes():
+    ugi = UgiApi("KEY", session=FakeSession([]))
+    for call, text in ((lambda: ugi.rank("A#T", "tr"), "eu (Europe, Türkiye)"), (lambda: ugi.rank("A"), "Name#Tag"),
+                       (lambda: UgiApi("K", region="xx"), "Unknown region")):
+        try:
+            call()
+        except ValueError as e:
+            assert text in str(e)
+        else:
+            raise AssertionError("expected ValueError")
+
+
+def test_simple_use_async():
+    async def main():
+        async with AsyncUgiApi("KEY", session=FakeSession([_ok(RANK)]), region="eu") as ugi:
+            return await ugi.rank("A_b#T")
+
+    rank = asyncio.run(main())
+    assert (rank.tier, rank.region) == ("Ascendant 1", "eu")
+
+
 def test_webhook_receiver():
     hooks, got = WebhookReceiver("whsec_test"), []
 

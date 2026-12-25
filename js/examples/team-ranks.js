@@ -1,26 +1,24 @@
-// Ranks of a whole team, highest first. Shows how the client handles many players at once.
+// Ranks of a whole team, highest first.
 // npm install ugiapi
-// UGIAPI_KEY=... node team-ranks.js eu Name#Tag Other#Tag Third#Tag
+// UGIAPI_KEY=... node team-ranks.js Name#Tag Other#Tag Third#Tag
 import { UgiApi, UgiApiError } from 'ugiapi';
 
-const [region = 'eu', ...players] = process.argv.slice(2);
-if (!players.length || !players.every((p) => p.includes('#'))) {
-  console.error('Usage: node team-ranks.js <region> <Name#Tag> [Name#Tag ...]');
+const players = process.argv.slice(2);
+if (!players.length) {
+  console.error('Usage: node team-ranks.js <Name#Tag> [Name#Tag ...]');
   process.exit(1);
 }
-const api = new UgiApi({ apiKey: process.env.UGIAPI_KEY });
+const ugi = new UgiApi();
 
 // Ask for everyone at once: the client sends a few at a time and waits when the minute is used up.
-const team = await Promise.all(players.map(async (id) => {
+const team = await Promise.all(players.map(async (player) => {
   try {
-    const { data } = await api.player(region, id).rank();
-    const now = data.current_data;
-    return { id, tier: now.currenttier ?? 0, rr: now.ranking_in_tier ?? 0, text: `${now.currenttierpatched} ${now.ranking_in_tier ?? 0} RR` };
+    return { player, ...(await ugi.rank(player)) };
   } catch (e) {
     if (!(e instanceof UgiApiError)) throw e;
-    return { id, tier: -1, rr: 0, text: e.code === 'player_not_found' ? 'not found' : `error: ${e.code}` };
+    return { player, tier: e.code === 'player_not_found' ? 'not found' : `error: ${e.code}`, tierId: -1 };
   }
 }));
 
-team.sort((a, b) => b.tier - a.tier || b.rr - a.rr);
-for (const p of team) console.log(p.id.padEnd(24), p.text);
+team.sort((a, b) => b.tierId - a.tierId || (b.rr ?? 0) - (a.rr ?? 0));
+for (const p of team) console.log(p.player.padEnd(24), p.tier, p.tierId < 0 ? '' : `${p.rr ?? 0} RR`);
